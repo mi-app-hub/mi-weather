@@ -1,6 +1,6 @@
-The MIT License (MIT)
+MIT License
 
-Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+Copyright (c) 2025-2026 Joshua Lees
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,3 +19,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+Third-party content bundled with mi. keeps its own license:
+- EasyList, EasyPrivacy and the EasyList Cookie List (app/src/main/assets/filters/) by The EasyList authors,
+  dual-licensed under GPL-3.0 and CC BY-SA 3.0.
+- StevenBlack unified hosts (app/src/main/assets/blocklist.txt), MIT.
+- Google Sans Flex font and Material Symbols, SIL Open Font License 1.1 / Apache-2.0.

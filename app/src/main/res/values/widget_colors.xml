@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widgets before Android 12: fixed Material tones (light). Android 12+ takes the wallpaper's (values-v31). -->
+<resources>
+    <color name="widget_surface">#FFF3EDF7</color>
+    <color name="widget_text">#FF1D1B20</color>
+    <color name="widget_subtext">#FF49454F</color>
+    <color name="widget_accent">#FF2F6A8F</color>
+    <color name="widget_tile">#FFFFFFFF</color>
+</resources>

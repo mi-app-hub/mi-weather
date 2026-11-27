@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Every connection mi. Weather makes (also in PRIVACY.md and Settings › About › Data Sources): Open-Meteo (forecast,
+         air quality and pollen, place search, historical archive), the US National Weather Service (alerts for US
+         places), RainViewer (radar frames and tiles), Esri (the radar's map tiles), and GitHub
+         (checking for a newer version). Each sends only a place's rounded coordinates or the name being searched.
+         No accounts, no tracking. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- in-app updates: hand the downloaded release APK to the system installer -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- My Location: one coarse fix when it's added or refreshed, asked for the first time it's used -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- severe weather alerts and the daily forecast, asked for the first time one is switched on (Android 13+) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- the Daily Forecast at the minute you chose, where Android allows it (else up to an hour late) -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- the background check waits for a network (Wi-Fi Only: an unmetered one); Android requires this to ask -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- setting the background check and the daily alarm again after a restart -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- More mi. Apps opens the other mi. apps when they're installed (Android 11+ only shows apps listed here) -->
+    <queries>
+        <package android:name="com.jlees.mibrowser" />
+        <package android:name="com.jlees.minotes" />
+        <package android:name="com.jlees.mibudget" />
+        <package android:name="com.jlees.miedits" />
+        <package android:name="com.jlees.misports" />
+    </queries>
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:theme="@style/Theme.Mi">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+            android:theme="@style/Theme.Mi.Splash">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service android:name=".live.CheckJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".live.AlarmReceiver" android:exported="false" />
+        <receiver android:name=".live.BootReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+        </receiver>
+
+        <receiver android:name=".widgets.TodayWidget" android:exported="false" android:label="Today">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today" />
+        </receiver>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
+    </application>
+</manifest>
