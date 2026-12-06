@@ -1,0 +1,18 @@
+{
+  "repoUrl": "https://github.com/mi-app-hub/mi-weather",
+  "name": "mi. Weather",
+  "author": "mi-app-hub",
+  "id": "mi-weather",
+  "packageName": "com.jlees.miweather",
+  "icon": "https://mi-app-hub.github.io/mi-weather/icon.png",
+  "screenshots": [
+    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-1-home.png",
+    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-2-rain.png",
+    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-3-details.png",
+    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-4-alerts.png",
+    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-5-hourly-air.png",
+    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-6-settings.png"
+  ],
+  "shortDescription": "Every detail of the weather where you are, all inside the app.",
+  "description": "mi. Weather is a weather app that never sends you somewhere else to find out more. Open it to the weather where you are, with the sky moving behind it: the temperature, what it feels like, and a line about what's coming. Every number opens a page that explains it.\n\n• A living sky: clouds, rain, snow, fog, stars and the sun's light, and the big temperature dressed for the weather.\n• Rain at a glance: when it starts and stops, to the minute from the radar, how hard and how much.\n• Hour by hour and 16 days, with charts for temperature, rain, wind and UV.\n• Every panel explained: feels like, wind, humidity, UV, pressure, visibility, sun, moon, air quality and pollen.\n• US warnings and watches, each on a page dressed for what it warns of, with the counties it covers.\n• Radar for the lower 48 or worldwide, morphing over a map that works offline.\n• Best Time: when to walk, run or ride. Widgets and optional notifications.\n• Material 3 Expressive design, with one Pill to get everywhere.\n\nNo accounts, no tracking."
+}
