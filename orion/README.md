@@ -18,19 +18,21 @@ Author and App ID fill themselves in on Orion from the GitHub repo; they're here
 
 ## Short description
 
-Every detail of the weather where you are, all inside the app.
+A private weather app that explains every number, built around one Pill.
 
 ## Description
 
-mi. Weather is a weather app that never sends you somewhere else to find out more. Open it to the weather where you are, with the sky moving behind it: the temperature, what it feels like, and a line about what's coming. Every number opens a page that explains it.
+mi. Weather shows you the weather where you are and never sends you anywhere else to find out more. The sky moves behind the forecast, every number opens a page that explains it, and when rain is near, the radar says when it gets to you. Everything happens from one bar at the bottom of the screen.
 
-• A living sky: clouds, rain, snow, fog, stars and the sun's light, and the big temperature dressed for the weather.
-• Rain at a glance: when it starts and stops, to the minute from the radar, how hard and how much.
-• Hour by hour and 16 days, with charts for temperature, rain, wind and UV.
-• Every panel explained: feels like, wind, humidity, UV, pressure, visibility, sun, moon, air quality and pollen.
-• US warnings and watches, each on a page dressed for what it warns of, with the counties it covers.
-• Radar for the lower 48 or worldwide, morphing over a map that works offline.
-• Best Time: when to walk, run or ride. Widgets and optional notifications.
-• Material 3 Expressive design, with one Pill to get everywhere.
+• Hour by hour for two days and 16 days ahead, with temperature, rain, wind and UV charts.
+• A page for every number: feels like, wind, humidity, UV, rain, pressure, visibility, sun, moon, air quality and pollen, each with what it means.
+• Radar every 5 minutes for the lower 48 with forecast radar, or worldwide, over a map that works offline, with wind, temperature and pressure maps.
+• Rain to the minute from the radar, and a block saying when it starts, when it stops and how much.
+• US warnings and watches, each on its own page with the counties it covers, and severe weather notifications if you want them.
+• A living sky behind the forecast, and the temperature dressed for the weather.
+• Best Time: when in the next day to walk, run or ride.
+• Today, Now and Next Hours widgets, and morning forecast, rain, air quality, UV and pollen notices.
+• One-file backups you keep.
+• Material 3 Expressive design, coloured by the sky or your choice of accent, with a light or dark app icon.
 
 No accounts, no tracking.
