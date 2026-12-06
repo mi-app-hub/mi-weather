@@ -1,0 +1,159 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.320d8d02c342fe0b32a5fc4ab05400d4dc7e0b39.001.1",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -84.91,
+       32.35
+      ],
+      [
+       -84.93,
+       32.44
+      ],
+      [
+       -84.76,
+       32.52
+      ],
+      [
+       -84.7,
+       32.48
+      ],
+      [
+       -84.68,
+       32.4
+      ],
+      [
+       -84.91,
+       32.35
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.320d8d02c342fe0b32a5fc4ab05400d4dc7e0b39.001.1",
+    "areaDesc": "Chattahoochee, GA; Muscogee, GA",
+    "sent": "2026-12-04T17:58:00-05:00",
+    "effective": "2026-12-04T17:58:00-05:00",
+    "onset": "2026-12-04T17:58:00-05:00",
+    "expires": "2026-12-04T18:30:00-05:00",
+    "ends": "2026-12-04T18:30:00-05:00",
+    "status": "Actual",
+    "messageType": "Alert",
+    "severity": "Extreme",
+    "event": "Tornado Warning",
+    "senderName": "NWS Peachtree City GA",
+    "headline": "Tornado Warning issued December 4 at 5:58PM EST until December 4 at 6:30PM EST by NWS Peachtree City GA",
+    "description": "TORFFC\n\nThe National Weather Service in Peachtree City has issued a\n\n* Tornado Warning for...\nCentral Chattahoochee County in west central Georgia...\nSoutheastern Muscogee County in west central Georgia...\n\n* Until 630 PM EST.\n\n* At 558 PM EST, a severe thunderstorm capable of producing a tornado\nwas located 6 miles northeast of Fort Benning/Lawson Army Air Fld,\nor 8 miles southeast of Columbus, moving northeast at 20 mph.\n\nHAZARD...Tornado.\n\nSOURCE...Radar indicated rotation.\n\nIMPACT...Flying debris will be dangerous to those caught without\nshelter. Mobile homes will be damaged or destroyed. ",
+    "instruction": "Move to an interior room on the lowest floor of a well-built building\naway from windows. If you are outdoors, in a mobile home, or in a\nvehicle, move to the closest substantial shelter and protect yourself\nfrom flying debris.\n\nIf you see wind damage...hail or flooding...wait until the storm has\npassed...and then call the National Weather Service toll free at 1 8\n6 6 7 6 3 4 4 6 6 or tweet us your report at NWSATLANTA."
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0d5d1a0c1ab649d833a7e94ffd24333822ec15d7.001.1",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -116.27,
+       35.88
+      ],
+      [
+       -116.23,
+       35.88
+      ],
+      [
+       -116.18,
+       35.81
+      ],
+      [
+       -116.18,
+       35.74
+      ],
+      [
+       -116.25,
+       35.65
+      ],
+      [
+       -116.26,
+       35.64
+      ],
+      [
+       -116.21,
+       35.6
+      ],
+      [
+       -116.25,
+       35.58
+      ],
+      [
+       -116.31,
+       35.64
+      ],
+      [
+       -116.31,
+       35.66
+      ],
+      [
+       -116.25,
+       35.73
+      ],
+      [
+       -116.23,
+       35.79
+      ],
+      [
+       -116.27,
+       35.88
+      ]
+     ]
+    ]
+   },
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.0d5d1a0c1ab649d833a7e94ffd24333822ec15d7.001.1",
+    "areaDesc": "Inyo, CA; San Bernardino, CA",
+    "sent": "2026-12-04T14:39:00-08:00",
+    "effective": "2026-12-04T14:39:00-08:00",
+    "onset": "2026-12-04T14:39:00-08:00",
+    "expires": "2026-12-04T17:00:00-08:00",
+    "ends": "2026-12-04T17:00:00-08:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "severity": "Severe",
+    "event": "Flood Warning",
+    "senderName": "NWS Las Vegas NV",
+    "headline": "Flood Warning issued December 4 at 2:39PM PST until December 4 at 5:00PM PST by NWS Las Vegas NV",
+    "description": "* WHAT...Small stream flooding caused by excessive rainfall\ncontinues.\n\n* WHERE...Southeastern Inyo County in south central California...\nSan Bernardino County in southern California south of Tecopa...\n\n* WHEN...Until 500 PM PST.\n\n* IMPACTS...Flooding of rivers, creeks, streams, and other low-lying\nand flood-prone locations is imminent or occurring.\n\n* ADDITIONAL DETAILS...\n- At 239 PM PST, USGS gauge at Tecopa reported 12.76 ft and was\nabove flood stage. The river has crested and is starting to fall.\nFlooding is already occurring in the warned area.\n- Some locations that will experience flood",
+    "instruction": "Turn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles."
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.0131dcc98ffc2eec3be842226e691349a9e4fce1.001.1",
+   "geometry": null,
+   "properties": {
+    "id": "urn:oid:2.49.0.1.840.0.0131dcc98ffc2eec3be842226e691349a9e4fce1.001.1",
+    "areaDesc": "Corson; Campbell; McPherson; Brown; Walworth; Edmunds; Dewey; Potter; Faulk",
+    "sent": "2026-12-04T13:56:00-06:00",
+    "effective": "2026-12-04T13:56:00-06:00",
+    "onset": "2026-12-04T13:56:00-06:00",
+    "expires": "2026-12-05T00:00:00-06:00",
+    "ends": null,
+    "status": "Actual",
+    "messageType": "Alert",
+    "severity": "Moderate",
+    "event": "Special Weather Statement",
+    "senderName": "NWS Aberdeen SD",
+    "headline": "Special Weather Statement issued December 4 at 1:56PM CST by NWS Aberdeen SD",
+    "description": "Overnight tonight into Saturday morning, precipitation in the form\nof a wintry mix of rain, freezing rain, and possibly snow will\nmove over the area. While little snow or ice accumulation is\nexpected, roads may still become slick during the early morning\nhours Saturday. Use caution while driving. As temperatures warm\nup on Saturday, precipitation will transition to all rain.",
+    "instruction": null
+   }
+  }
+ ]
+}

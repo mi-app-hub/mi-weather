@@ -44,6 +44,7 @@ object Updates {
      */
     suspend fun check(current: String): Result<Release?> = withContext(Dispatchers.IO) {
         runCatching {
+            com.jlees.miweather.weather.ApiUses.record("api.github.com") // (Settings › Usage)
             val conn = (URL(LATEST).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000; readTimeout = 10_000
                 setRequestProperty("Accept", "application/vnd.github+json")

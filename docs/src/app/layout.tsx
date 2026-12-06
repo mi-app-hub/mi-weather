@@ -8,8 +8,8 @@ import { getAssetPath } from "@/lib/asset";
 const sans = localFont({ src: "../fonts/google_sans_flex.ttf", display: "swap", variable: "--font-sans" });
 
 export const metadata: Metadata = {
-  title: "mi. Weather | Every Detail, All Inside the App",
-  description: "Every detail of the weather where you are, all inside the app: hour by hour, 16 days, radar, air quality, alerts and history, each explained. No accounts, no ads, no tracking.",
+  title: "mi. Weather | Your Sky, in Full",
+  description: "The weather where you are: how warm it feels, when the rain starts and what tomorrow brings, with hour-by-hour and 16-day forecasts, radar, air quality and alerts, each explained. No accounts, no ads, no tracking.",
   // the app icon (public/icon.png), under the site's base path on GitHub Pages
   icons: { icon: getAssetPath("/icon.png") },
 };

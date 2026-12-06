@@ -101,7 +101,8 @@ data class Units(val temp: TempUnit, val wind: WindUnit, val rain: RainUnit, val
     fun windSpeed(kmh: Double) = "${wind.of(kmh).roundToInt()} ${wind.label}"
     fun rainAmount(mm: Double): String {
         val v = rain.of(mm)
-        return if (rain == RainUnit.IN) (if (v > 0 && v < 0.01) "<0.01 in" else "%.2f in".format(v)) else (if (v > 0 && v < 0.1) "<0.1 mm" else "%.1f mm".format(v))
+        // (the "under" written as the numbers beside it are, in the phone's locale: "<0.1 mm" sat by "0,4 mm")
+        return if (rain == RainUnit.IN) (if (v > 0 && v < 0.01) "<%.2f in".format(0.01) else "%.2f in".format(v)) else (if (v > 0 && v < 0.1) "<%.1f mm".format(0.1) else "%.1f mm".format(v))
     }
     fun snowAmount(cm: Double) = if (rain == RainUnit.IN) "%.1f in".format(cm / 2.54) else "%.1f cm".format(cm)
     fun press(hpa: Double) = when (pressure) {
@@ -134,14 +135,26 @@ data class Units(val temp: TempUnit, val wind: WindUnit, val rain: RainUnit, val
 
 data class Level(val label: String, val advice: String, val step: Int)
 
-/** UV index, in WHO's categories. */
-fun uvLevel(uv: Double): Level = when {
-    uv < 3 -> Level("Low", "No protection needed for most people.", 0)
-    uv < 6 -> Level("Moderate", "Wear sunscreen and a hat if you're out for long around midday.", 1)
-    uv < 8 -> Level("High", "Cover up, wear SPF 30+ and seek shade from late morning to mid afternoon.", 2)
-    uv < 11 -> Level("Very High", "Unprotected skin burns quickly. Avoid the midday sun.", 3)
+/** The UV index as it's shown, and graded ([uvLevel]): a half rounded up (2.5 is 3); nothing known, 0. */
+fun uvShown(uv: Double): Int = if (uv.isNaN()) 0 else uv.roundToInt()
+
+/**
+ * UV index, in WHO's categories, graded by the index as it's shown ([uvShown]): 2.6 shown as 3 is Moderate; unrounded,
+ * it read "3 · Low", and rounded a half to even, 2.5 read "3 · Low" too (found 2026-12-05).
+ */
+fun uvLevel(uv: Double): Level = when (uvShown(uv)) {
+    in Int.MIN_VALUE..2 -> Level("Low", "No protection needed for most people.", 0)
+    in 3..5 -> Level("Moderate", "Wear sunscreen and a hat if you're out for long around midday.", 1)
+    in 6..7 -> Level("High", "Cover up, wear SPF 30+ and seek shade from late morning to mid afternoon.", 2)
+    in 8..10 -> Level("Very High", "Unprotected skin burns quickly. Avoid the midday sun.", 3)
     else -> Level("Extreme", "Skin can burn in minutes. Stay inside or in shade around midday.", 4)
 }
+
+/**
+ * Where each UV grade starts and ends along the UV dial (0 … 12.5), on the index as it's graded ([uvShown]: 3 starts at
+ * 2.5), so the marker sits in the band its grade names (at 0, 3, 6, 8, 11, 2.6 read "3 Moderate" in the green).
+ */
+val UV_EDGES = listOf(0.0, 2.5, 5.5, 7.5, 10.5, 12.5)
 
 /** The US EPA's Air Quality Index. */
 fun usAqiLevel(aqi: Int): Level = when {
@@ -164,7 +177,10 @@ fun euAqiLevel(aqi: Int): Level = when {
 }
 
 /** Which index a place uses: the EPA's in the US and its territories, the EEA's elsewhere. */
-fun usesUsAqi(country: String) = country.uppercase() in setOf("US", "PR", "GU", "VI", "AS", "MP")
+fun usesUsAqi(country: String) = country.uppercase() in US_AND_TERRITORIES
+
+/** The US and its territories (the NWS's alerts, the US AQI): one list, where it was written twice. */
+val US_AND_TERRITORIES = setOf("US", "PR", "GU", "VI", "AS", "MP")
 
 /** Pollen counts (grains/m³) by the US National Allergy Bureau's thresholds for trees, grass and weeds. */
 fun pollenLevel(type: String, grains: Double): Level {
@@ -210,7 +226,7 @@ fun dewComfort(dewC: Double): String = when {
 }
 
 fun visibilityWord(m: Double): String = when {
-    m < 1000 -> "Fog: under a kilometre"
+    m < 1000 -> "Fog: under a kilometer"
     m < 4000 -> "Poor"
     m < 10000 -> "Moderate"
     m < 20000 -> "Good"
@@ -306,14 +322,6 @@ fun vsYesterday(f: Forecast, now: Long, u: Units): String? {
     return "${u.tDelta(d)} ${if (d > 0) "warmer" else "cooler"} than yesterday"
 }
 
-/** A high against the 1991–2020 normal for the date, as a phrase to follow "High": "3° above normal", "near normal". */
-fun vsNormal(hi: Double, normal: ClimateDay?, u: Units): String? {
-    normal ?: return null
-    val d = hi - normal.normHi
-    if (abs(d) < 1) return "near normal"
-    return "${u.tDelta(d)} ${if (d > 0) "above" else "below"} normal"
-}
-
 /** Which of [Forecast.days] is today at the place (they start yesterday), or null when the forecast no longer has it. */
 fun todayOrNull(f: Forecast, now: Long): Int? = f.days.indexOfFirst { it.date == dateAt(now, f.zone).toString() }.takeIf { it >= 0 }
 
@@ -328,20 +336,46 @@ fun upcoming(f: Forecast, now: Long): List<Hour> = f.hours.filter { it.time + 36
 
 // ---- fetching
 
-/** How long a forecast is good for before it's fetched again while you look at it. */
+/**
+ * How long a forecast is good for: it's fetched again only after this, when the app's opened (or a place is shown) and
+ * when pulled to refresh, never on a timer. Open-Meteo's free limit is per network (10,000 calls a day, a forecast about
+ * 5.5), so this keeps several places and frequent use well inside it.
+ */
 const val FORECAST_FRESH_MS = 15 * 60_000L
+
+/**
+ * Whose forecast [f] is, for the line under it: "Weather data by Open-Meteo.com", or with Blend "A blend of Open-Meteo,
+ * MET Norway and the National Weather Service" (MET Norway's data is CC BY 4.0, credited wherever it's shown).
+ */
+fun forecastCredit(f: Forecast): String {
+    val names = f.sources.ifEmpty { listOf(OPEN_METEO) }.map { if (it == NWS_NAME) "the $it" else it }
+    return when (names.size) {
+        1 -> if (names[0] == OPEN_METEO) "Weather data by Open-Meteo.com" else "Weather data by ${names[0]}"
+        else -> "A blend of " + names.dropLast(1).joinToString(", ") + " and " + names.last()
+    }
+}
+
+/** How long until a forecast fetched at [fetchedAt] can be fetched again (ms; 0: now). Nothing fetched yet: now. */
+fun refreshWaitMs(fetchedAt: Long?, now: Long): Long = if (fetchedAt == null) 0 else (FORECAST_FRESH_MS - (now - fetchedAt)).coerceAtLeast(0)
+/** The soonest any of these forecasts ([fetched]: when each was fetched) can be refreshed (ms), or null with none. */
+fun soonestRefreshMs(fetched: List<Long?>, now: Long): Long? = fetched.minOfOrNull { refreshWaitMs(it, now) }
 /** Past this it's greyed and says how old it is (the hours have moved on too far to trust). */
 const val FORECAST_STALE_MS = 6 * 3_600_000L
 
 /** After [failures] fetches in a row failed, wait this long before the next try: 5s, 10s… up to 5 minutes. */
 fun backoffMs(failures: Int): Long = if (failures <= 0) 0 else minOf(5_000L shl minOf(failures - 1, 6), 300_000L)
 
-/** Air quality changes slowly; alerts can come any time; climate is a year's worth. */
-const val AIR_FRESH_MS = 60 * 60_000L
+/** Air quality changes slowly (its model runs twice a day; the hours ahead come with it); alerts can come any time. */
+const val AIR_FRESH_MS = 3 * 60 * 60_000L
 const val ALERTS_FRESH_MS = 10 * 60_000L
-const val CLIMATE_FRESH_MS = 365 * 24 * 3_600_000L
 
 fun severityRank(s: String) = when (s) { "Extreme" -> 0; "Severe" -> 1; "Moderate" -> 2; "Minor" -> 3; else -> 4 }
+
+/**
+ * Which alerts are worth a notification: warnings and watches (Extreme, Severe, Moderate). Minor advisories and ones
+ * of unknown severity show in the app but don't buzz the phone.
+ */
+fun notifiable(a: WeatherAlert) = a.severity in setOf("Extreme", "Severe", "Moderate")
 
 /** Alerts still in force at [now] (an alert past its end, or its expiry when it has none, is let go). */
 fun active(alerts: List<WeatherAlert>, now: Long) = alerts.filter { (it.ends ?: it.expires ?: Long.MAX_VALUE) > now }
@@ -356,3 +390,408 @@ fun updatedAgo(at: Long, now: Long): String {
         else -> "Updated ${m / 1440} days ago"
     }
 }
+
+// ---- the home page's cards: where each graphic's marker sits (0..1), so the drawings stay plain
+
+/** How far through its daylight the sun is now (0 at sunrise, 1 at sunset), or null at night or with no sunrise/sunset. */
+fun sunProgress(now: Long, sunrise: Long, sunset: Long): Float? =
+    if (sunrise <= 0 || sunset <= sunrise || now < sunrise || now > sunset) null else (now - sunrise).toFloat() / (sunset - sunrise)
+
+/** How many of five horizon lines a visibility (m) lights: one in fog, five when it's very clear. */
+fun visibilitySteps(m: Double): Int = when { m < 1000 -> 1; m < 4000 -> 2; m < 10000 -> 3; m < 20000 -> 4; else -> 5 }
+
+/** Where a pressure (hPa) sits on the dial, from a deep low (970) to a strong high (1050). */
+fun pressureFraction(hpa: Double): Float = ((hpa - 970) / 80).toFloat().coerceIn(0f, 1f)
+
+/**
+ * Where an air quality index sits on its six-band scale (each band an equal sixth, as the scale is drawn), the EPA's
+ * bands in the US (0–50, …, 301–500) and the EEA's elsewhere (0–20, …, 100+).
+ */
+fun aqiFraction(aqi: Int, us: Boolean): Float {
+    val edges = if (us) listOf(0, 50, 100, 150, 200, 300, 500) else listOf(0, 20, 40, 60, 80, 100, 150)
+    val a = aqi.coerceIn(0, edges.last())
+    val band = (0 until 6).firstOrNull { a <= edges[it + 1] } ?: 5
+    return ((band + (a - edges[band]).toFloat() / (edges[band + 1] - edges[band])) / 6).coerceIn(0f, 1f)
+}
+
+/**
+ * The cards in rows: a full-width card alone, half-width ones two across. A half card left without a partner (its next is
+ * a full card) waits for the next half, so the page never shows a hole; one left over at the end sits alone.
+ */
+fun cardRows(full: List<Boolean>): List<List<Int>> {
+    val rows = mutableListOf<List<Int>>()
+    var waiting: Int? = null
+    full.forEachIndexed { i, f ->
+        when {
+            f -> rows += listOf(i)
+            waiting == null -> waiting = i
+            else -> { rows += listOf(waiting, i); waiting = null }
+        }
+    }
+    waiting?.let { rows += listOf(it) }
+    return rows
+}
+
+/**
+ * Why it feels as it does (the Feels Like card's line), from the temperature, the felt one (°C), wind (km/h), humidity,
+ * and whether it's day ([isDay]: after dark the sun isn't the reason, the humidity is).
+ */
+fun feelsNote(temp: Double, feels: Double, wind: Double, humidity: Int, isDay: Boolean = true): String {
+    val d = feels - temp
+    return when {
+        kotlin.math.abs(d) < 1.5 -> "about the same"
+        d < 0 -> if (wind > 15) "wind makes it colder" else "feels colder"
+        else -> if (humidity > 60 || !isDay) "humidity makes it warmer" else "sun makes it warmer"
+    }
+}
+
+/**
+ * The Precipitation card's line about the coming [hours]: when rain is likeliest (30% or more), else how long it stays
+ * dry. Null with no hours (a saved forecast that has run out of them knows nothing, so it says nothing rather than "dry").
+ */
+fun rainNote(hours: List<Hour>, clockOf: (Long) -> String): String? {
+    if (hours.isEmpty()) return null
+    val wettest = hours.filter { it.pop >= 30 }.maxByOrNull { it.pop }
+    return when {
+        wettest != null -> "Most likely around ${clockOf(wettest.time)} (${wettest.pop}%)"
+        hours.size == 1 -> "Dry for the next hour"
+        else -> "Dry for the next ${hours.size} hours"
+    }
+}
+
+/**
+ * Whether what was fetched for [asked] still belongs to the place as it is [now]: not when it's been removed (null), nor
+ * when it moved meanwhile (My Location's new fix), so a fetch for where you were never lands on where you are.
+ */
+fun stillFor(asked: Place, now: Place?): Boolean = now != null && now.lat == asked.lat && now.lon == asked.lon
+
+/**
+ * The place every notification is about: My Location, never another place standing in for it (the user's rule,
+ * 2026-12-05: notifications follow where you are). None saved: no notifications but the app's own.
+ */
+fun notifyPlace(ps: List<Place>): Place? = ps.firstOrNull { it.here }
+
+/**
+ * How often the background check runs (ms), or null when nothing needs it: every 30 minutes for Severe Weather (My
+ * Location in the US) and Rain Soon, hourly for a widget ([widgets]: one placed, Background Updates on) or the other
+ * notices. The Daily Forecast needs none: its alarm takes its own fix and fetch.
+ */
+fun checkEvery(s: com.jlees.miweather.data.Settings, places: List<Place>, widgets: Boolean): Long? {
+    val here = notifyPlace(places)
+    val soon = (s.severeAlerts && here?.usAlerts == true) || (s.rainSoon && here != null)
+    val notices = here != null && (s.currentConditions || s.airNotice || s.uvNotice || s.pollenNotice)
+    return when { soon -> 30 * 60_000L; widgets || notices -> 60 * 60_000L; else -> null }
+}
+
+/**
+ * My Location at [lat], [lon]: as the geocoder named it ([named]), or, when it couldn't (offline, busy), keeping the name
+ * and country it had ([was]) with the new spot, so a failed lookup never takes its country away (and Severe Weather, the
+ * NWS's forecast and the US air scale with it); a border crossed is put right by the next fix that's named. The very
+ * first, unnamed: "My Location", no country.
+ */
+fun hereNamed(named: Place?, was: Place?, lat: Double, lon: Double): Place =
+    named ?: was?.copy(lat = lat, lon = lon) ?: Place("here", "My Location", lat = lat, lon = lon, here = true)
+
+/**
+ * Whether My Location's new fix [b] is a move from [a]: about 2 km or more either way. Coarse fixes, rounded to 0.01°,
+ * wobble across a grid line; each wobble used to delete the saved forecast and fetch again (found 2026-12-05).
+ */
+fun movedFar(a: Place, b: Place): Boolean = kotlin.math.abs(a.lat - b.lat) >= 0.019 || kotlin.math.abs(a.lon - b.lon) >= 0.019
+
+/**
+ * My Location [had] after a fix [p] that isn't a move ([movedFar]): its spot kept (so what was fetched for it stays), the
+ * fix's time and naming taken, country code with the country (an unnamed first fix, put right by a named one, had kept
+ * "" and left Severe Weather off: found 2026-12-05).
+ */
+fun wobbled(had: Place, p: Place): Place =
+    had.copy(fixedAt = p.fixedAt, name = p.name, region = p.region, country = p.country, countryCode = p.countryCode)
+
+/** Places with My Location first, the rest in their order: it's pinned to the top (so the widget follows you). */
+fun hereFirst(ps: List<Place>): List<Place> = ps.sortedBy { !it.here }
+
+/** The cards under the 16 days, in their first order (Sun and Precipitation run full width). */
+val CARD_KEYS = listOf("radar", "best", "feels", "wind", "precip", "humidity", "uv", "sun", "pressure", "moon", "visibility", "air", "pollen")
+val FULL_CARDS = setOf("radar", "best", "precip", "sun")
+
+/** Each card's name and symbol, as Settings › Home Page › Panels lists them. */
+val CARD_NAMES = mapOf(
+    "radar" to ("Radar" to "radar"), "feels" to ("Feels Like" to "thermostat"), "wind" to ("Wind" to "air"),
+    "precip" to ("Precipitation" to "water_drop"), "humidity" to ("Humidity" to "humidity_percentage"), "uv" to ("UV Index" to "clear_day"),
+    "sun" to ("Sunrise & Sunset" to "wb_twilight"), "pressure" to ("Pressure" to "compress"), "moon" to ("Moon" to "dark_mode"),
+    "visibility" to ("Visibility" to "visibility"), "air" to ("Air Quality" to "masks"), "pollen" to ("Pollen" to "local_florist"),
+    "best" to ("Best Time" to "schedule"),
+)
+
+// ---- Best Time (the user's ask, 2026-12-06): when in the next day to walk, run or bike, from the hourly forecast alone
+
+/** What Best Time finds a time for, and when it may be done: walking and biking by daylight, running from 5 AM to 10 PM. */
+enum class Outing(val label: String, val doing: String) { WALK("Walk", "a walk"), RUN("Run", "a run"), BIKE("Bike", "a ride") }
+
+/** The score an hour needs to be good for an outing: one line for the page's words, the bars and [bestWindow] alike. */
+const val GOOD_OUTING = 40
+
+/** Whether [h] is good for [o] ([GOOD_OUTING]; [local] the hour of day at the place). */
+fun goodFor(o: Outing, h: Hour, local: Int): Boolean = (outingScore(o, h, local) ?: -1) >= GOOD_OUTING
+
+/**
+ * How good hour [h] is for [o], 0 … 100, or null when it's no good at all (rain likely or falling, a storm, too cold or
+ * hot, too windy, too dark to see far for a ride). Each takes off for what it minds: a walk the heat and cold away from
+ * about 18°C feels like, the wind, strong sun; a run is best cooler (about 10°C) and minds muggy air; a ride minds the
+ * wind most. [local] is the hour of day where the place is (0 … 23).
+ */
+fun outingScore(o: Outing, h: Hour, local: Int): Int? {
+    val storm = h.code in 95..99
+    if (storm || h.pop > (if (o == Outing.BIKE) 20 else 30) || h.precip >= (if (o == Outing.BIKE) 0.1 else 0.2)) return null
+    when (o) {
+        Outing.WALK, Outing.BIKE -> if (!h.isDay) return null
+        Outing.RUN -> if (local < 5 || local >= 22) return null
+    }
+    val (ideal, lo, hi) = when (o) { Outing.WALK -> Triple(18.0, -5.0, 32.0); Outing.RUN -> Triple(10.0, -10.0, 28.0); Outing.BIKE -> Triple(18.0, 0.0, 32.0) }
+    if (h.feels < lo || h.feels > hi) return null
+    if (o == Outing.BIKE && (h.wind > 30 || h.gusts > 45 || (h.visibility ?: 10_000.0) < 2000)) return null
+    if (h.gusts > 55) return null
+    var s = 100.0
+    s -= (kotlin.math.abs(h.feels - ideal) - 4).coerceAtLeast(0.0) * 3.5 // a few degrees either way cost nothing
+    s -= h.pop * 0.8
+    s -= (h.wind - if (o == Outing.BIKE) 10 else 15).coerceAtLeast(0.0) * (if (o == Outing.BIKE) 2.5 else 1.5)
+    s -= (h.uv - if (o == Outing.RUN) 5 else 6).coerceAtLeast(0.0) * 6
+    if (o == Outing.RUN) s -= (h.dew - 16).coerceAtLeast(0.0) * 4
+    return s.roundToInt().coerceIn(0, 100)
+}
+
+/** The best stretch for an outing: from [start] to [end] (unix seconds, the end the hour after the last), its best hour [peak]. */
+data class BestWindow(val start: Long, val end: Long, val peak: Hour)
+
+/**
+ * The best stretch of the [hours] ahead (the next day's) for [o], in [zone]: its best hour, widened to the hours either
+ * side as good or nearly (within 15), three hours at most; null when no hour is any good (or none scores 40).
+ */
+fun bestWindow(o: Outing, hours: List<Hour>, zone: java.time.ZoneId): BestWindow? {
+    fun local(h: Hour) = java.time.Instant.ofEpochSecond(h.time).atZone(zone).hour
+    val scores = hours.map { outingScore(o, it, local(it)) }
+    val best = scores.withIndex().filter { it.value != null && it.value!! >= GOOD_OUTING }.maxByOrNull { it.value!! } ?: return null
+    var a = best.index; var b = best.index
+    fun good(i: Int) = scores.getOrNull(i)?.let { it >= best.value!! - 15 } == true
+    while (b - a < 2) {
+        val left = good(a - 1); val right = good(b + 1)
+        if (!left && !right) break
+        // (toward whichever side is better, so the stretch sits round the best of it)
+        if (right && (!left || scores[b + 1]!! >= scores[a - 1]!!)) b++ else a--
+    }
+    return BestWindow(hours[a].time, hours[b].time + 3600, hours[best.index])
+}
+
+/** The cards that show: in [order], those the place has data for ([have]) and not switched off ([hidden]). */
+fun shownCards(order: List<String>, have: Set<String>, hidden: Set<String>): List<String> = order.filter { it in have && it !in hidden }
+
+/** The cards in the order you dragged them into ([saved]); any card that order doesn't know yet (a new one) comes after. */
+fun orderCards(saved: List<String>): List<String> {
+    val known = saved.filter { it in CARD_KEYS }.distinct()
+    return known + CARD_KEYS.filter { it !in known }
+}
+
+/** [order] with [key] moved into [to]'s place (the cards between shift along by one). */
+fun moveCard(order: List<String>, key: String, to: String): List<String> {
+    val from = order.indexOf(key); val at = order.indexOf(to)
+    if (from < 0 || at < 0 || from == at) return order
+    return order.toMutableList().apply { removeAt(from); add(at, key) }
+}
+
+/**
+ * A temperature (°C) on the usual cold-to-hot colours (ARGB): indigo, blue, teal, green, yellow, orange, red, blended
+ * between, for the cards (the radar's temperature map has the same colours in its Classic pack).
+ */
+fun tempArgb(c: Double): Long {
+    val stops = listOf(-15.0 to 0xFF5C6BC0, 0.0 to 0xFF42A5F5, 10.0 to 0xFF26C6DA, 18.0 to 0xFF9CCC65, 24.0 to 0xFFFFCA28, 30.0 to 0xFFFF7043, 38.0 to 0xFFE53935)
+    val i = stops.indexOfFirst { c < it.first }
+    if (i == 0) return stops.first().second
+    if (i < 0) return stops.last().second
+    val (a, ca) = stops[i - 1]; val (b, cb) = stops[i]
+    return mixArgb(ca, cb, (c - a) / (b - a))
+}
+
+private fun mixArgb(a: Long, b: Long, t: Double): Long {
+    fun ch(v: Long, s: Int) = (v shr s) and 0xFF
+    fun mix(s: Int) = (ch(a, s) + (ch(b, s) - ch(a, s)) * t.coerceIn(0.0, 1.0)).toLong().coerceIn(0, 255)
+    return (0xFFL shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+}
+
+/**
+ * The night [now] is in, as (sunset, sunrise) in unix seconds: since the sunset before (yesterday's, before today's
+ * sunrise) until the next sunrise. Null by day, or where the sun doesn't set or rise (polar day and night).
+ */
+fun nightSpan(now: Long, days: List<Day>, ti: Int): Pair<Long, Long>? {
+    val today = days.getOrNull(ti) ?: return null
+    val span = when {
+        today.sunrise > 0 && now < today.sunrise -> days.getOrNull(ti - 1)?.sunset to today.sunrise
+        today.sunset > 0 && now > today.sunset -> today.sunset to days.getOrNull(ti + 1)?.sunrise
+        else -> return null
+    }
+    val (a, b) = span
+    return if (a != null && b != null && a > 0 && b > a) a to b else null
+}
+
+
+// ---- The notifications beyond alerts and the Daily Forecast (live/Background.kt): when each is due, decided here
+
+/** Whether an hour is wet enough to tell anyone about: at least 0.2 mm, or a 60% chance. */
+private fun wet(h: Hour) = h.precip >= 0.2 || h.pop >= 60
+
+/**
+ * Rain Soon: the first hour of rain (or snow) starting within the next 90 minutes of [now] (unix seconds), while the
+ * hour now is dry; null when it's raining already, or nothing's coming that soon.
+ */
+fun rainSoon(f: Forecast, now: Long): Hour? {
+    val cur = f.hours.lastOrNull { it.time <= now } ?: return null
+    if (wet(cur)) return null
+    return f.hours.firstOrNull { it.time > now && it.time <= now + 90 * 60 && wet(it) }
+}
+
+/**
+ * Whether the radar's worth asking when rain arrives (radar/Arrival.kt): only when the place's own forecast already
+ * expects rain or snow within three hours of [now] (a 30% chance, or a little falling), or it's falling now; so a dry
+ * day asks the radar nothing.
+ */
+fun radarWorthAsking(f: Forecast, now: Long): Boolean =
+    (f.current.precip > 0 && now - f.current.time < 3600) || f.hours.any { it.time >= now - 3600 && it.time <= now + 3 * 3600 && (it.pop >= 30 || it.precip >= 0.1) }
+
+/**
+ * Whether the radar shows [f]'s place snow rather than rain (a source that tells them apart): snowing now, or the next
+ * hour likely to bring something brings snow. One rule for the Radar card, the radar's first layer and Rain Arrival, so
+ * they agree and share one set.
+ */
+fun radarSnow(f: Forecast): Boolean = when {
+    isSnow(f.current.code) -> true
+    // (rain falling now: rain, whatever the next hour brings; the card and radar opened on Snow, hiding it)
+    f.current.precip > 0 || f.current.code in 51..67 || f.current.code in 80..82 || f.current.code in 95..99 -> false
+    else -> f.hours.firstOrNull { it.time > f.current.time && it.pop >= 30 }?.let { isSnow(it.code) } == true
+}
+
+/** Whether [this] forecast has UV at all (the stand-in made from MET Norway and the NWS has none: its hours' 0 isn't real). */
+val Forecast.hasUv get() = current.uv != null
+
+/**
+ * Whether a rain starting at [starts] at place [id] was told already ([sent]: the notices' keys, "rain:<id>:<start>"): one
+ * starting within 90 minutes of it was. The radar's timing moves between checks, and the forecast's hour differs from it,
+ * so a key by the hour told one rain twice.
+ */
+fun rainToldNear(sent: List<String>, id: String, starts: Long): Boolean = sent.any { k ->
+    k.startsWith("rain:$id:") && k.substringAfterLast(':').toLongOrNull()?.let { kotlin.math.abs(it - starts) < 90 * 60 } == true
+}
+
+/** Whether [h] brings snow rather than rain (its weather code is a snowy one). */
+fun snowy(h: Hour) = isSnow(h.code)
+
+/** Whether a WMO weather code is snow (snow fall, grains, showers). */
+fun isSnow(code: Int) = code in 71..77 || code == 85 || code == 86
+
+// ---- the big temperature dressed for the weather (home/HeroEffects.kt; Look & Feel › Temperature Effects)
+
+/**
+ * What the big temperature wears: [drips] running down it (0 none; [small] for drizzle), [snow] piled on its tops,
+ * [icicles] hanging off it, [icy] a cold glaze over it, [mist] (fog: its base lost in it), a storm's [flash], [sunny] light,
+ * a clear [night]'s cool light, and a [warm] tint with heat shimmering off it (no sweat: the user's call, 2026-12-06). Its type is never changed (the user's rule,
+ * 2026-12-06).
+ */
+data class TempLook(
+    val drips: Int = 0, val small: Boolean = false, val snow: Boolean = false, val icicles: Boolean = false, val icy: Boolean = false,
+    val mist: Boolean = false, val flash: Boolean = false, val sunny: Boolean = false, val warm: Boolean = false,
+    val night: Boolean = false,
+) {
+    val any get() = this != TempLook()
+}
+
+/**
+ * The look for weather [code] (WMO), feeling like [feels] (°C), by day or night ([isDay]): rain and drizzle run off it,
+ * a storm flashes too, snow settles on it, freezing rain glazes it with icicles, fog drifts across it, a clear day
+ * is sunlit; more drops the harder it falls (the user's ask, 2026-12-06); and only at the real extremes (the user's choice): icicles and a glaze below -7°C (20°F), warmth from 35°C
+ * (95°F).
+ */
+fun tempLook(code: Int, feels: Double, isDay: Boolean, visibility: Double? = null): TempLook {
+    var l = when (code) {
+        51, 53, 55 -> TempLook(drips = 3, small = true)
+        56, 57 -> TempLook(drips = 2, small = true, icicles = true, icy = true)
+        61, 80 -> TempLook(drips = 4)
+        63, 81 -> TempLook(drips = 6)
+        65, 82 -> TempLook(drips = 9)
+        66, 67 -> TempLook(drips = 3, icicles = true, icy = true)
+        71, 73, 75, 77, 85, 86 -> TempLook(snow = true)
+        95, 96, 99 -> TempLook(drips = 7, flash = true)
+        45, 48 -> TempLook(mist = true)
+        0, 1 -> if (isDay) TempLook(sunny = true) else TempLook(night = true)
+        else -> TempLook()
+    }
+    // (fog by how far you can see too, as the sky's [foggy]: only where nothing else dresses it)
+    if (!l.any && foggy(code, visibility)) l = TempLook(mist = true)
+    if (feels <= -7) l = l.copy(icicles = true, icy = true)
+    if (feels >= 35) l = l.copy(warm = true, sunny = false)
+    return l
+}
+
+/** Whether it's foggy: a fog code, or under a kilometre to see (what fog is). One rule for the sky and the number. */
+fun foggy(code: Int, visibility: Double?): Boolean = code == 45 || code == 48 || (visibility ?: 20_000.0) < 1000
+
+/**
+ * What the living sky shows for [c] (home/LivingSky.kt): how hard it [rain]s and [snow]s (0 … 1), [fog], [stars] (a clear
+ * night), the [sun]'s light (a clear or partly cloudy day, nothing falling), a [storm]'s flash, and [clouds] (0 … 1).
+ */
+data class SkyLook(val rain: Float, val snow: Float, val fog: Boolean, val stars: Boolean, val sun: Boolean, val storm: Boolean, val clouds: Float) {
+    /** How many clouds drift along the top (none under 10%). */
+    val cloudCount get() = (clouds * 5 + 0.5f).toInt()
+    /** Whether anything in it moves ([sun]: only with the sun up), so its clock runs only then (an empty sky drew 30 times a second). */
+    fun moves(sunUp: Boolean) = rain > 0f || snow > 0f || fog || stars || storm || cloudCount > 0 || (sun && sunUp)
+}
+
+fun skyLook(c: Current): SkyLook {
+    val rain = when (c.code) { 51, 53, 55, 56, 57 -> 0.25f; 61, 80, 66 -> 0.5f; 63, 81 -> 0.75f; 65, 82, 67, in 95..99 -> 1f; else -> 0f }
+    val snow = if (isSnow(c.code)) (if (c.code == 75 || c.code == 86) 1f else 0.55f) else 0f
+    val fog = foggy(c.code, c.visibility)
+    return SkyLook(
+        rain, snow, fog,
+        stars = !c.isDay && c.cloud < 60 && rain == 0f && snow == 0f,
+        sun = c.isDay && c.cloud < 80 && rain == 0f && snow == 0f && !fog,
+        storm = c.code in 95..99,
+        clouds = (c.cloud / 100f).coerceIn(0f, 1f),
+    )
+}
+
+// ---- the panel pages' scenes (pages/Scenes.kt)
+
+/**
+ * Where a pollutant (µg/m³) sits on the European Air Quality Index's six bands (0 good … 5 extremely poor), by the
+ * EEA's limits as Open-Meteo works the index out; null for one the index leaves out (carbon monoxide).
+ */
+fun pollutantStep(pollutant: String, ugm3: Double): Int? {
+    val limits = when (pollutant) {
+        "pm25" -> listOf(10.0, 20.0, 25.0, 50.0, 75.0)
+        "pm10" -> listOf(20.0, 40.0, 50.0, 100.0, 150.0)
+        "no2" -> listOf(40.0, 90.0, 120.0, 230.0, 340.0)
+        "ozone" -> listOf(50.0, 100.0, 130.0, 240.0, 380.0)
+        "so2" -> listOf(100.0, 200.0, 350.0, 500.0, 750.0)
+        else -> return null
+    }
+    // (graded on the value as it's shown, whole µg/m³: 10.4 reads "10", the top of Good, and sat in Fair)
+    val shown = ugm3.roundToInt()
+    return limits.indexOfFirst { shown <= it }.let { if (it < 0) 5 else it }
+}
+
+/** Whether [now] is the morning or midday at the place ([zone]): 6 AM to 3 PM, when a notice about the day is useful. */
+fun morningAt(now: Long, zone: java.time.ZoneId): Boolean = java.time.Instant.ofEpochSecond(now).atZone(zone).hour in 6 until 15
+
+/** UV notice: today's peak is Very High (8) or more. */
+fun uvNoticeDue(day: Day): Boolean = uvLevel(day.uvMax).step >= 3
+
+/** The worst air quality index still to come today at the place (from [now] to midnight, [zone]); null without one. */
+fun worstAqiToday(a: Air, us: Boolean, now: Long, zone: java.time.ZoneId): Int? {
+    val today = dateAt(now, zone)
+    val ahead = a.hours.filter { it.time >= now - 3600 && dateAt(it.time, zone) == today }.mapNotNull { if (us) it.usAqi else it.euAqi }
+    return (ahead + listOfNotNull(if (us) a.usAqi else a.euAqi)).maxOrNull()
+}
+
+/** Air notice: [aqi] is Unhealthy (US) or Poor (Europe) or worse. */
+fun airNoticeDue(aqi: Int, us: Boolean): Boolean = (if (us) usAqiLevel(aqi) else euAqiLevel(aqi)).step >= 3
+
+/** The pollens high (or worse) now, strongest first (by level, then grains), with their levels. */
+fun highPollen(a: Air): List<Pair<String, Level>> =
+    a.pollen.entries.map { (type, grains) -> Triple(type, pollenLevel(type, grains), grains) }.filter { it.second.step >= 3 }
+        .sortedWith(compareByDescending<Triple<String, Level, Double>> { it.second.step }.thenByDescending { it.third }).map { it.first to it.second }

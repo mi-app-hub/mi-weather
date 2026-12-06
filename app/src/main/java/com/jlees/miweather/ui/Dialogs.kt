@@ -9,8 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,7 +34,7 @@ fun ModalFrame(visible: Boolean, onDismiss: () -> Unit, dismissOnScrim: Boolean 
     Box(Modifier.fillMaxSize().zIndex(500f)) {
         AnimatedVisibility(state, enter = fadeIn(Motion.enter(200)), exit = fadeOut(Motion.exit(120))) {
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).blockTouches { if (dismissOnScrim) onDismiss() }
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).blockTouches { if (dismissOnScrim && visible) onDismiss() } // (not again while it fades out)
                     .windowInsetsPadding(WindowInsets.safeDrawing).padding(vertical = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -56,11 +54,18 @@ fun Dialogs(vm: WeatherViewModel) {
     var shown by remember { mutableStateOf<Ask?>(null) }
     if (vm.ask != null) shown = vm.ask
     val ask = shown ?: return
-    val close = { vm.ask = null }
-    ModalFrame(vm.ask != null, close, dismissOnScrim = true) {
+    // (once only: while it fades out, its buttons and dim are still under the finger, and Allow then a tap on the dim ran
+    // onConfirm and then onCancel; a double tap on Restore restored twice)
+    val live = { vm.ask === ask }
+    val close = { if (live()) vm.ask = null }
+    val cancel = { if (live()) { vm.ask = null; ask.onCancel() } }
+    ModalFrame(vm.ask != null, cancel, dismissOnScrim = true) {
         DialogCard(ask.title, actions = {
-            if (ask.confirm != null) { DialogAction(ask.cancel) { close() }; DialogAction(ask.confirm, ask.destructive) { close(); ask.onConfirm() } }
+            if (ask.confirm != null) { DialogAction(ask.cancel) { cancel() }; DialogAction(ask.confirm, ask.destructive) { if (live()) { close(); ask.onConfirm() } } }
             else DialogAction("Done") { close() }
-        }) { Txt(ask.message, 14f, ui.cs.onSurfaceVariant, ui.regular, lineHeight = 20f) }
+        }) {
+            if (ask.message.isNotBlank()) Txt(ask.message, 14f, ui.cs.onSurfaceVariant, ui.regular, lineHeight = 20f)
+            ask.below?.let { Box(Modifier.padding(top = if (ask.message.isNotBlank()) 16.dp else 0.dp)) { it(close) } }
+        }
     }
 }

@@ -1,6 +1,8 @@
 // Shared UI primitives: Material 3 Expressive theme glue (color roles, Google Sans Flex, Material Symbols, motion).
 package com.jlees.miweather.ui.common
 
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.CompositionLocalProvider
 
 import androidx.compose.runtime.compositionLocalOf
@@ -90,7 +92,6 @@ fun appTypography(font: AppFont) = typographyCache.getOrPut(font) { androidx.com
     )
 } }
 
-/** Material 3 Expressive motion scheme springs (MotionScheme.expressive()). */
 /**
  * The widest the Pill, pages and panels get (dp): on a tablet, a foldable opened up, or a phone turned sideways they keep
  * a comfortable width, centred, instead of stretching edge to edge.
@@ -105,7 +106,6 @@ object Motion {
     fun <T> fastSpatial(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.6f, stiffness = 800f) // pill swap, sheet open
     fun <T> spatial(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)     // settles, resets
     fun <T> noBounce(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 600f)      // settles without overshoot (the Pill growing, the switcher's search)
-    fun <T> playful(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.5f, stiffness = 300f)     // toys (a fidget logo)
     fun <T> springBack(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.45f, stiffness = 500f) // the Pill settling after a drag
 
     /** Something arriving (a panel, a dialog): fast at first, settling gently into place (Material's emphasized decelerate). */
@@ -150,7 +150,7 @@ val UiConfig.onMainAction: Color get() = if (vivid == null) cs.onPrimary else if
 
 /**
  * Whether one-line text that doesn't fit pans here ([panIfLong]) or ends in "…". Each place that may pan (Settings, the
- * tab menu, the Library's pages, History, the Pill's suggestions) provides it from Look & Feel › Pan Overflowed Text.
+ * lists, the Pill's suggestions) provides it from Look & Feel › Pan Overflowed Text.
  */
 val LocalPan = compositionLocalOf { false }
 
@@ -191,7 +191,7 @@ fun Txt(
     pan: Boolean = true,
 ) {
     val fs = if (scaled) size * LocalUi.current.fontScale else size
-    val oneLine = maxLines == 1 && LocalPan.current && pan
+    val oneLine = maxLines == 1 && panning() && pan
     BasicText(
         text = text,
         modifier = if (oneLine) modifier.panIfLong() else modifier,
@@ -234,15 +234,15 @@ fun rowHeight(padding: Spacing, fontScale: Float): Float = fontScale * when (pad
 
 fun rowMargin(padding: Spacing): Float = when (padding) { Spacing.COMPACT -> 8f; Spacing.AIRY -> 25f; Spacing.NORMAL -> 15f }
 
-/** The shape of a row in the Library lists (bookmarks, history, downloads), so all three look alike. */
+/** The shape of a row in the sheets' lists (the places, the settings' rows), so they all look alike. */
 @androidx.compose.runtime.Composable
 fun libraryRowShape() = androidx.compose.foundation.shape.RoundedCornerShape(LocalUi.current.radius.dp)
 
-/** Look & Feel › List Style is Table: History, Downloads and Following show as a table of rows, not separate cards. */
+/** List Style is Table: the sheets' lists show as a table of rows, not separate cards. */
 val UiConfig.tableLists get() = listStyle == com.jlees.miweather.data.ListStyle.TABLE
 
 /**
- * A row of History, Downloads or Following: its own rounded card (List Style: Cards), or (Table) flat on the page, edge
+ * A row of a sheet's list (the places): its own rounded card (List Style: Cards), or (Table) flat on the page, edge
  * to edge, with a thin line under it, flush with the rows around it. Bookmarks keep their cards (folders need the
  * structure). Swiping a table row reddens the whole row, rounded by the Corners setting like the cards.
  */
@@ -277,7 +277,7 @@ val UiConfig.pillField: Color get() = if (isDark) cs.surfaceContainerHighest els
 @androidx.compose.runtime.Composable
 fun rowTileColor() = LocalUi.current.let { if (it.pureBlack) it.cs.surfaceContainer else it.cs.surfaceContainerLow }
 
-/** A Library row's leading tile: a 44dp circle (a folder passes its own [shape] and colour) holding an icon. */
+/** A list row's leading tile: a 44dp circle (a folder passes its own [shape] and colour) holding an icon. */
 @androidx.compose.runtime.Composable
 fun RowIconTile(
     modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = androidx.compose.foundation.shape.CircleShape,
@@ -290,13 +290,6 @@ fun RowIconTile(
 // ---- animation without recomposition: these read their value during layout only, so an animating value re-lays-out
 // the element each frame instead of recomposing (re-running) everything inside it.
 
-/** Height in dp from an animated value. */
-fun Modifier.heightDp(dp: () -> Float) = layout { m, c ->
-    val h = dp().coerceAtLeast(0f).dp.roundToPx()
-    val p = m.measure(c.copy(minHeight = h, maxHeight = h))
-    layout(p.width, h) { p.place(0, 0) }
-}
-
 /** Padding in dp from animated values. */
 fun Modifier.paddingDp(start: () -> Float = { 0f }, top: () -> Float = { 0f }, end: () -> Float = { 0f }, bottom: () -> Float = { 0f }) = layout { m, c ->
     val s = start().dp.roundToPx(); val t = top().dp.roundToPx(); val e = end().dp.roundToPx(); val b = bottom().dp.roundToPx()
@@ -305,7 +298,8 @@ fun Modifier.paddingDp(start: () -> Float = { 0f }, top: () -> Float = { 0f }, e
 }
 
 /** Full-screen catcher that swallows touches (TouchableWithoutFeedback backdrop). */
-fun Modifier.blockTouches(onTap: () -> Unit = {}) = this.clickable(MutableInteractionSource(), null, onClick = onTap)
+fun Modifier.blockTouches(onTap: () -> Unit = {}) = this.pointerInput(onTap) { detectTapGestures { onTap() } }
+// (no clickable: that merged everything under it into one TalkBack "button", the whole sheet's text read as one, 2026-12-05)
 
 /** Whether the app is in front of the user (started): loops of our own (tickers, the radar) run only then. */
 @Composable
@@ -315,11 +309,29 @@ fun onScreen(): Boolean {
     return state.value.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
 }
 
-/** Android's "Remove animations" is on: loops of our own (the radar's playback) stay still. */
+/** Whether long text pans: Pan Overflowed Text on, and "Remove animations" off (mi-brand §4: its loop never runs then). */
+@Composable
+fun panning(): Boolean = LocalPan.current && !animationsOff()
+
+/**
+ * Android's "Remove animations" is on: loops of our own stay still. Read again each time the app comes back to the front
+ * (it's changed in the phone's settings, away from the app: read once, loops already running never noticed).
+ */
 @Composable
 fun animationsOff(): Boolean {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    return androidx.compose.runtime.remember {
-        android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    if (!AnimationScale.read) AnimationScale.refresh(ctx)
+    return AnimationScale.off
+}
+
+/** Android's "Remove animations", read once for the app and again each time it comes back to the front ([refresh], from MainActivity.onResume). */
+object AnimationScale {
+    private val state = androidx.compose.runtime.mutableStateOf(false)
+    val off get() = state.value
+    var read = false
+        private set
+    fun refresh(ctx: android.content.Context) {
+        state.value = android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        read = true
     }
 }

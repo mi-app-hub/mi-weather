@@ -25,10 +25,10 @@ export default function Home() {
                Coming Soon · For Android
             </div>
             <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tighter mb-6 leading-[1.1]">
-              Every detail, <span className="text-primary italic">all inside the app</span>.
+              Your sky, <span className="text-primary italic">in full</span>.
             </h1>
             <p className="text-base sm:text-xl text-on-surface-variant mb-8 max-w-lg mx-auto lg:mx-0 leading-relaxed font-medium">
-              A weather app that never sends you somewhere else to find out more. Today where you are, the next 24 hours and 16 days, then a tile for every number, and each one opens a page with a chart and plain words on what it means. Radar, air quality, alerts and history included. No accounts, no ads, no tracking.
+              Open it and see the weather where you are: how warm it feels, when the rain starts, and whether tomorrow&apos;s any better. Then go as deep as you like: hour by hour, 16 days ahead, the radar, and the air you&apos;re breathing. Every number explains itself, so you never have to look anything up. No accounts, no ads, no tracking.
             </p>
             <div className="flex flex-col sm:flex-row justify-center lg:justify-start gap-4">
               <a href="#download" className="flex items-center justify-center gap-2 bg-primary text-on-primary px-8 py-4 rounded-2xl font-bold text-lg hover:shadow-xl hover:shadow-primary/25 transition-all active:scale-95">
@@ -57,7 +57,7 @@ export default function Home() {
       <section className="py-16 sm:py-24 border-y border-outline-variant bg-surface-container">
         <div className="max-w-6xl mx-auto px-6 grid sm:grid-cols-2 md:grid-cols-3 gap-8 sm:gap-12">
            <FeatureBrief icon={<BookOpen size={24} />} title="Everything Explained" desc="Every number opens a page with a chart of what's coming and what it means for you." />
-           <FeatureBrief icon={<CloudSun size={24} />} title="Nothing Left Out" desc="Hour by hour, 16 days, radar, air quality, pollen, alerts and 85 years of history." />
+           <FeatureBrief icon={<CloudSun size={24} />} title="Nothing Left Out" desc="Hour by hour, 16 days, radar, air quality, pollen and alerts." />
            <FeatureBrief icon={<Shield size={24} />} title="Private by Default" desc="No accounts, no tracking. Your places and your location never leave your phone." />
         </div>
       </section>
@@ -82,18 +82,34 @@ export default function Home() {
         />
 
         <FeatureDetail
+          image="/images/sky.jpg"
+          tag="Living Sky"
+          tagColor="text-on-secondary-container bg-secondary-container border-secondary/20"
+          title="The weather, alive."
+          description="Clouds drift behind the forecast, rain and snow fall, fog rolls in, stars come out on a clear night and the sun lights a clear day. The big temperature wears the weather too: rain running down it and dripping off, snow settled on top, icicles in hard frost. And when rain is near, the radar says when it gets to you."
+          bullets={[
+            "“Rain in about 25 minutes”, from the radar itself",
+            "Best Time: when to walk, run or ride",
+            "Every panel dressed as its card, following your finger",
+            "Each effect can be switched off"
+          ]}
+          imageSide="left"
+          glowColor="blue"
+        />
+
+        <FeatureDetail
           image="/images/hourly.jpg"
           tag="Hour by Hour"
           tagColor="text-on-tertiary-container bg-tertiary-container border-tertiary/20"
           title="Every hour, charted."
-          description="Two days hour by hour, with charts for temperature, rain, wind and UV you can scrub with a finger. Each of the 16 days opens to its own page: its hours, its rain and wind, sunrise and sunset, and how it compares with the normal and the records for that date."
+          description="Two days hour by hour, with charts for temperature, rain, wind and UV you can scrub with a finger. Each of the 16 days opens to its own page: its hours, its rain and wind, sunrise and sunset, and the moon."
           bullets={[
             "Temperature, rain, wind and UV charts",
             "Each day in full detail",
             "Sunrise, sunset and daylight",
             "Times in the place's own time zone"
           ]}
-          imageSide="left"
+          imageSide="right"
           glowColor="purple"
         />
 
@@ -102,14 +118,14 @@ export default function Home() {
           tag="Radar"
           tagColor="text-on-secondary-container bg-secondary-container border-secondary/20"
           title="Watch the rain move."
-          description="Swipe the Pill up for the radar: the last two hours of rain and snow, looping over a map in your theme. Drag and pinch to look around, scrub to any moment, and tap to come back to your place."
+          description="Swipe the Pill up for the radar: the last two hours of rain and snow and the hour ahead, shapes that morph from frame to frame over a map that works offline. Slide along the Pill to any moment, drag and pinch to look around, and tap to come back to your place."
           bullets={[
-            "The last two hours, every ten minutes",
-            "A light or dark map to match the app",
-            "Pause and scrub to any frame",
+            "The last two hours, and the hour ahead",
+            "A map on your phone, online or not",
+            "The whole Pill scrubs through time",
             "Your place marked on the map"
           ]}
-          imageSide="right"
+          imageSide="left"
           glowColor="cyan"
         />
 
@@ -125,7 +141,7 @@ export default function Home() {
             "Severe weather alerts, read in the app",
             "A morning forecast if you want one"
           ]}
-          imageSide="left"
+          imageSide="right"
           glowColor="pink"
         />
 
@@ -192,7 +208,7 @@ const MORE_APPS = [
 
 /** Everything a place's forecast holds, each with its own page in the app. */
 function Inside() {
-  const details = ["Feels Like", "Wind & Gusts", "Humidity & Dew Point", "UV Index", "Rain & Snow", "Pressure Trend", "Visibility", "Sunrise & Sunset", "Moon Phase", "Air Quality", "Pollen", "Normals & Records", "Severe Alerts", "Radar"];
+  const details = ["Feels Like", "Wind & Gusts", "Humidity & Dew Point", "UV Index", "Rain & Snow", "Pressure Trend", "Visibility", "Sunrise & Sunset", "Moon Phase", "Air Quality", "Pollen", "Severe Alerts", "Radar"];
   return (
     <section className="max-w-6xl mx-auto px-6">
       <motion.div

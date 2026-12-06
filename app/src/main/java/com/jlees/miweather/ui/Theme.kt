@@ -17,7 +17,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import com.jlees.miweather.data.Settings
+import com.jlees.miweather.data.ColorStyle
 import com.jlees.miweather.data.ThemeMode
+import com.jlees.miweather.logic.APP_COLOR
 import com.jlees.miweather.logic.DYNAMIC_ACCENT
 import com.jlees.miweather.logic.GRAY_ACCENT
 import com.jlees.miweather.logic.hexColor
@@ -34,15 +36,21 @@ import com.materialkolor.rememberDynamicColorScheme
 fun MiTheme(s: Settings, activity: android.app.Activity, content: @Composable () -> Unit) {
     val dark = when (s.themeMode) { ThemeMode.LIGHT -> false; ThemeMode.DARK -> true; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
     val ctx = LocalContext.current
-    val baseScheme = if (s.accentColor == DYNAMIC_ACCENT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
+    // Color Style › Weather: the sky colours the home page, and everything else is mi. in the app's own Ice, light or dark
+    // (no accent or Pure Black of the user's: the sky needs a surface it can tint)
+    val weather = s.colorStyle == ColorStyle.WEATHER
+    val accent = if (weather) APP_COLOR else s.accentColor
+    val pure = dark && s.pureBlack && !weather
+    val baseScheme = if (accent == DYNAMIC_ACCENT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // (made once per light or dark: a ColorScheme has no equality, so a new one each time rebuilt the whole app)
+        remember(dark, ctx) { if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx) }
     } else rememberDynamicColorScheme(
-        seedColor = Color(hexColor(s.accentColor)), isDark = dark,
-        style = if (s.accentColor == GRAY_ACCENT) PaletteStyle.Monochrome else PaletteStyle.Vibrant,
+        seedColor = Color(hexColor(accent)), isDark = dark,
+        style = if (accent == GRAY_ACCENT) PaletteStyle.Monochrome else PaletteStyle.Vibrant,
     )
-    val scheme = if (dark && s.pureBlack) remember(baseScheme) { pureBlack(baseScheme) } else baseScheme
-    val ui = UiConfig(scheme, dark, s.cornerRadius, s.fontScale, s.uiPadding, appFont(s.font), pureBlack = dark && s.pureBlack, listStyle = s.listStyle,
-        vivid = if (s.accentColor == DYNAMIC_ACCENT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) null else Color(hexColor(s.accentColor)))
+    val scheme = if (pure) remember(baseScheme) { pureBlack(baseScheme) } else baseScheme
+    val ui = UiConfig(scheme, dark, s.cornerRadius, s.fontScale, s.uiPadding, appFont(s.font), pureBlack = pure, listStyle = s.listStyle,
+        vivid = if (accent == DYNAMIC_ACCENT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) null else Color(hexColor(accent)))
     // the latest settings, read at each haptic: Gesture Haptics switched off takes effect at once
     val latest by androidx.compose.runtime.rememberUpdatedState(s)
     val haptics = remember(activity) { com.jlees.miweather.ui.common.Haptics(activity.window.decorView) { latest.hapticFeedback } }

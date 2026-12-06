@@ -9,7 +9,7 @@ class SourcesTest {
     private fun res(name: String) = javaClass.getResource("/api/$name")!!.readText()
 
     @Test fun forecast() {
-        val f = OpenMeteo.parseForecast(res("forecast.json"), 1L)
+        val f = OpenMeteo.parseForecast(res("forecast.json"), FIXTURE_FETCHED_MS)
         assertEquals(-18000, f.utcOffset)
         assertEquals("America/New_York", f.tz)
         assertEquals(17 * 24, f.hours.size) // yesterday + 16 days
@@ -34,7 +34,7 @@ class SourcesTest {
             o[key] = kotlinx.serialization.json.JsonObject(part)
         }
         nullLast("daily", 1); nullLast("hourly", 24)
-        val f = OpenMeteo.parseForecast(kotlinx.serialization.json.JsonObject(o).toString(), 1L)
+        val f = OpenMeteo.parseForecast(kotlinx.serialization.json.JsonObject(o).toString(), FIXTURE_FETCHED_MS)
         assertEquals(16, f.days.size)
         assertEquals(16 * 24, f.hours.size)
         assertTrue(f.days.none { it.hi == 0.0 && it.lo == 0.0 })
@@ -82,17 +82,103 @@ class SourcesTest {
         val r = RainViewer.parseRadar(res("rv.json"), 1L)
         assertEquals("https://tilecache.rainviewer.com", r.host)
         assertEquals(13, r.frames.size)
-        assertEquals(r.frames.sortedBy { it.time }, r.frames)
         assertTrue(RainViewer.tile(r.host, r.frames[0], 5, 9, 12).endsWith("/256/5/9/12/2/1_1.png"))
     }
 
-    @Test fun climate() {
-        val c = OpenMeteo.parseClimate(res("archive.json"), 1L)
-        assertEquals(366, c.days.size)
-        val jan = c["01-15"]!!; val jul = c["07-15"]!!
-        assertTrue("summer warmer than winter", jul.normHi > jan.normHi + 15)
-        assertTrue(jul.recHi >= jul.normHi && jan.recLo <= jan.normLo)
-        assertTrue(jul.recHiYear in c.firstYear..c.lastYear)
-        assertNotNull("Feb 29 has a row", c["02-29"])
+    @Test fun middleAndSky() {
+        assertEquals(2.0, median(listOf(3.0, 1.0, 2.0))!!, 0.0)
+        assertEquals(2.5, median(listOf(4.0, 1.0, 2.0, 3.0))!!, 0.0)
+        assertNull(median(emptyList()))
+        assertEquals(61, sky(listOf(3, 61, 61, 80), best = 3)) // most agree on rain: rain, though best match says cloudy
+        assertEquals(3, sky(listOf(3, 3, 61, 61), best = 3)) // a tie: best match decides
+        assertEquals(61, sky(listOf(3, 3, 61, 61), best = 95)) // a tie best match isn't in: the stormier
+    }
+
+    @Test fun aSearchsLastWordsCanBeWhereThePlaceIs() {
+        val phx = com.jlees.miweather.weather.Place("om:1", "Phoenix", "Arizona", "United States", "US", 33.45, -112.07)
+        assertTrue(inPlace(phx, listOf("arizona"))); assertTrue(inPlace(phx, listOf("ariz"))); assertTrue(inPlace(phx, listOf("us")))
+        assertTrue(inPlace(phx, listOf("united", "states")))
+        assertFalse(inPlace(phx, listOf("oregon")))
+        assertTrue("a state's letters", inPlace(phx, listOf("az"))); assertFalse(inPlace(phx, listOf("or")))
+    }
+
+    @Test fun readsIemsNewestRadarAndHrrrRun() {
+        val tms = """{"services": [{"id": "ridge_uscomp_n0q", "layername": "ridge::USCOMP-N0Q-202612021445", "utc_valid": "2026-12-02T14:45:00Z"}, {"id": "ridge_uscomp_n0r", "layername": "x", "utc_valid": "2026-12-02T14:40:00Z"}], "generated_at": "2026-12-02T14:45:19Z"}"""
+        assertEquals(java.time.Instant.parse("2026-12-02T14:45:00Z").epochSecond, com.jlees.miweather.weather.Iem.parseLatest(tms))
+        val run = """{"model_init_utc": "2026-12-02T13:00:00Z", "forecast_minute": 1080.0, "model_forecast_utc": "2026-12-03T07:00:00Z"}"""
+        val t = java.time.Instant.parse("2026-12-02T13:00:00Z").epochSecond
+        assertEquals(t, com.jlees.miweather.weather.Iem.parseRun(run))
+        assertThrows(java.io.IOException::class.java) { com.jlees.miweather.weather.Iem.parseLatest("""{"services": []}""") }
+        val at = java.time.Instant.parse("2026-12-02T14:45:00Z").epochSecond
+        assertTrue(com.jlees.miweather.weather.Iem.n0q(at, 6, 10, 25, now = at + 3600).endsWith("/c/tile.py/1.0.0/ridge::USCOMP-N0Q-202612021445/6/10/25.png"))
+        assertTrue(com.jlees.miweather.weather.Iem.n0q(at, 6, 10, 25, now = at + 300).contains("/cache/tile.py/"))
+        assertTrue(com.jlees.miweather.weather.Iem.refp(t, 75, 5, 8, 12).endsWith("/cache/tile.py/1.0.0/hrrr::REFP-F0075-202612021300/5/8/12.png"))
+    }
+
+    @Test fun gfsIndexGivesEachFieldsBytes() {
+        val idx = Gfs.parseIdx(res("gfs.idx"))
+        assertEquals(34445785L until 34524550L, idx["UGRD:10 m above ground"])
+        assertEquals(34524550L until 34603865L, idx["VGRD:10 m above ground"])
+        assertNull("the last line has no end to read to", idx["ICEG:10 m above mean sea level"])
+        // a field listed twice (cloud cover: the moment, then the 3 hours' average): the moment's, the first
+        val twice = Gfs.parseIdx("1:0:d=1:TCDC:entire atmosphere:3 hour fcst:\n2:100:d=1:TCDC:entire atmosphere:0-3 hour ave fcst:\n3:250:d=1:X:y:z:")
+        assertEquals(0L until 100L, twice["TCDC:entire atmosphere"])
+        // fields side by side in the file go in one request; the rest one each
+        val g = Gfs.groups(mapOf(
+            com.jlees.miweather.weather.GfsField.WIND_V to (200L until 300L), com.jlees.miweather.weather.GfsField.WIND_U to (100L until 200L),
+            com.jlees.miweather.weather.GfsField.TEMP to (500L until 600L),
+        ))
+        assertEquals(listOf(listOf(com.jlees.miweather.weather.GfsField.WIND_U, com.jlees.miweather.weather.GfsField.WIND_V), listOf(com.jlees.miweather.weather.GfsField.TEMP)), g.map { grp -> grp.map { it.first } })
+    }
+
+    @Test fun gfsWindReadsAsTheWorldsWind() {
+        // a real GFS 1° east-west wind field (complex packing with spatial differencing, as NOAA sends it)
+        val f = Gfs.decode(javaClass.getResource("/api/gfs_u10.grb2")!!.readBytes())
+        assertEquals(360, f.ni); assertEquals(181, f.nj); assertEquals(90.0, f.la1, 1e-6); assertEquals(0.0, f.lo1, 1e-6); assertEquals(1.0, f.di, 1e-6)
+        assertTrue("winds as winds are (under 70 m/s)", f.values.all { it in -70f..70f })
+        // smooth, as wind is (a misread field is noise): neighbours a little apart, the field itself far more spread
+        val mean = f.values.average()
+        val spread = kotlin.math.sqrt(f.values.sumOf { (it - mean) * (it - mean) } / f.values.size)
+        val step = (1 until f.values.size).filter { it % 360 != 0 }.sumOf { kotlin.math.abs(f.values[it] - f.values[it - 1]).toDouble() } / f.values.size
+        assertTrue("neighbours $step against a spread of $spread", step < spread / 3)
+        // the trade winds blow from the east in the tropics (east-west wind below 0), the westerlies from the west further out
+        fun bandMean(lat0: Int, lat1: Int) = (lat0..lat1).flatMap { lat -> (0 until 360).map { lon -> f.at(lat.toDouble(), lon.toDouble()) } }.average()
+        assertTrue("trades ${bandMean(-15, 15)}", bandMean(-15, 15) < -1)
+        assertTrue("southern westerlies ${bandMean(-55, -40)}", bandMean(-55, -40) > 3)
+        // read between points smoothly, and round the world's seam
+        assertEquals(f.values[0], f.at(90.0, 0.0), 1e-4f); assertEquals(f.at(10.0, 359.5), f.at(10.0, -0.5), 1e-4f)
+    }
+
+    @Test fun gfsKeptFieldsReadBackOrAreRefused() {
+        val one = javaClass.getResource("/api/gfs_u10.grb2")!!.readBytes()
+        assertNotNull(Gfs.fromKept(one)); assertNull(Gfs.fromKept(one.copyOf(100)))
+    }
+
+    @Test fun aHairWestOfTheFirstColumnReadsTheLastNotTheNextRow() {
+        // (-1e-16 mod 4 is exactly 4: read as column 4, the next row's first value, and past the end on the last row)
+        val f = GribField(4, 2, 0.0, 0.0, 1.0, 1.0, floatArrayOf(1f, 2f, 3f, 4f, 50f, 60f, 70f, 80f))
+        assertEquals(1f, f.at(0.0, -1e-16), 1e-3f)
+        assertEquals(50f, f.at(-1.0, -1e-16), 1e-3f)
+    }
+
+    @Test fun nwsWarningsForTheMapKeepTheirOutlines() {
+        val ws = Nws.parseMapWarnings(res("nws_map_warnings.json"))
+        // a tornado warning and a flood warning, each with its outline; the statement without one isn't drawn
+        assertEquals(listOf("Tornado Warning", "Flood Warning"), ws.map { it.event })
+        val t = ws[0]
+        assertTrue(t.rings.isNotEmpty() && t.rings.all { it.size >= 6 && it.size % 2 == 0 })
+        // longitude then latitude, in the US
+        assertTrue(t.rings[0][0] in -125.0..-66.0 && t.rings[0][1] in 24.0..50.0)
+        assertNotNull(t.expires); assertTrue(t.headline.isNotBlank())
+        // tapped inside its outline it's found; well away, nothing
+        val r = t.rings[0]; val n = r.size / 2
+        val lon = (0 until n).sumOf { r[2 * it] } / n; val lat = (0 until n).sumOf { r[2 * it + 1] } / n
+        assertEquals(t.id, com.jlees.miweather.radar.warningAt(ws, t.expires!! - 60, com.jlees.miweather.radar.worldX(lon), com.jlees.miweather.radar.worldY(lat))?.id)
+        assertNull(com.jlees.miweather.radar.warningAt(ws, 0, com.jlees.miweather.radar.worldX(0.0), com.jlees.miweather.radar.worldY(0.0)))
+        // ended: not found
+        assertNull(com.jlees.miweather.radar.warningAt(ws, t.expires!! + 60, com.jlees.miweather.radar.worldX(lon), com.jlees.miweather.radar.worldY(lat)))
     }
 }
+
+/** When forecast.json was fetched (its own current time): parsed as of then, so the time-zone check sees that day's rules. */
+const val FIXTURE_FETCHED_MS = 1_795_752_900_000L

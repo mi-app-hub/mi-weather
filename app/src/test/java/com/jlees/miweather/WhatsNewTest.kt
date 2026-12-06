@@ -20,7 +20,7 @@ class WhatsNewTest {
     @Test fun releaseNotesBecomeBlocks() {
         val md = """
             # mi. 2.0.0: a new look, extensions and more
-            Your browser now has a **new icon** and
+            mi. Weather now has a **new icon** and
             a new [home page](https://example.com).
 
             ## Looks
@@ -33,7 +33,7 @@ class WhatsNewTest {
         val n = parseReleaseNotes("2.0.0", md)
         assertEquals("a new look, extensions and more", n.tagline)
         assertEquals(listOf(
-            NoteBlock.Paragraph("Your browser now has a **new icon** and a new home page."), // lines joined, link text kept
+            NoteBlock.Paragraph("mi. Weather now has a **new icon** and a new home page."), // lines joined, link text kept
             NoteBlock.Heading("Looks"),
             NoteBlock.Bullet("The new logo"),
             NoteBlock.Bullet("Sky blue, everywhere"),

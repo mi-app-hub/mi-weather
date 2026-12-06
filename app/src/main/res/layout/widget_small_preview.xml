@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the widget picker shows (Android 12 and up): widget_small with sample weather (the real one is empty until it's drawn). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="HardcodedText" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_bg" android:orientation="vertical" android:padding="16dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end" android:textColor="@color/widget_text" android:textSize="14sp" android:text="My Location" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-black" android:maxLines="1" android:textColor="@color/widget_text" android:textSize="36sp" android:text="72°" />
+        <ImageView android:layout_width="30dp" android:layout_height="30dp" android:layout_marginStart="8dp" tools:ignore="UseAppTint" android:tint="@color/widget_text"
+            android:importantForAccessibility="no" android:src="@drawable/sym_partly_cloudy_day" />
+    </LinearLayout>
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end" android:textColor="@color/widget_text" android:textSize="13sp" android:text="Partly Cloudy" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:maxLines="1" android:ellipsize="end" android:textColor="@color/widget_subtext" android:textSize="12sp" android:text="H 78° · L 61°" />
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center"
+        android:padding="8dp" android:textColor="@color/widget_subtext" android:textSize="13sp" android:visibility="gone" />
+</LinearLayout>

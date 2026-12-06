@@ -1,7 +1,11 @@
 // What the home page and the detail pages share: the loading skeleton, "Couldn't Reach Open-Meteo", headings, label/value
-// rows, the detail tiles, a day's temperature range bar, chips, and mi.'s chart.
+// rows, a day's temperature range bar, chips and mi.'s chart.
 package com.jlees.miweather.pages
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -10,8 +14,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -21,6 +23,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -31,7 +34,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -44,8 +46,10 @@ import com.jlees.miweather.ui.common.*
 @Composable
 fun SkeletonRows(count: Int = 5) {
     val ui = LocalUi.current
-    val pulse by rememberInfiniteTransition(label = "skeleton").animateFloat(0.35f, 0.7f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
-    Column(Modifier.fillMaxWidth().graphicsLayer { alpha = pulse }) {
+    // ("Remove animations": no pulse, held still at its middle, mi-brand §4)
+    val still = com.jlees.miweather.ui.common.animationsOff()
+    val pulse = if (still) null else rememberInfiniteTransition(label = "skeleton").animateFloat(0.35f, 0.7f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse")
+    Column(Modifier.fillMaxWidth().graphicsLayer { alpha = pulse?.value ?: 0.5f }) {
         repeat(count) {
             Row(Modifier.fillMaxWidth().listRow().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(ui.cs.surfaceContainerHighest))
@@ -62,11 +66,16 @@ fun SkeletonRows(count: Int = 5) {
 
 /** Nothing fetched and nothing saved: says so plainly, with Try Again. */
 @Composable
-fun Unreachable(source: String = "Open-Meteo", retry: () -> Unit) {
+fun Unreachable(source: String = "Open-Meteo", host: String = "api.open-meteo.com", retry: () -> Unit) {
     val ui = LocalUi.current
+    // turned away for too many requests (Open-Meteo's free daily limit, counted per network): said, so it isn't taken
+    // for no connection
+    val limited = com.jlees.miweather.weather.Http.limited(host)
     Column(Modifier.fillMaxWidth().padding(top = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Sym("public", 50f, ui.cs.onSurfaceVariant)
-        Txt("Couldn't Reach $source", 16f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.padding(top = 10.dp))
+        Txt(if (limited) "$source's Limit Reached" else "Couldn't Reach $source", 16f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.padding(top = 10.dp))
+        if (limited) Txt("Too many requests from this network for now. It works again later, or on another network.", 13f, ui.cs.onSurfaceVariant, ui.regular,
+            Modifier.padding(top = 4.dp, start = 32.dp, end = 32.dp), lineHeight = 18f, align = androidx.compose.ui.text.style.TextAlign.Center)
         FilledTonalButton(onClick = retry, Modifier.padding(top = 16.dp).height(48.dp)) { Txt("Try Again", 15f, ui.cs.onSecondaryContainer, ui.bold) }
     }
 }
@@ -74,6 +83,10 @@ fun Unreachable(source: String = "Open-Meteo", retry: () -> Unit) {
 /** A heading inside a page: Settings' heading, kept off the screen's edges in a table. */
 @Composable
 fun Heading(title: String, icon: String? = null) = Box(Modifier.listInset()) { com.jlees.miweather.ui.settings.SectionHeader(icon, title) }
+
+/** Whether the phone's clock is 24-hour (the pages' times). */
+@Composable
+internal fun h24() = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
 
 /** A label and its value on one line ("Gusts · 32 mph"), with an optional note under the value. */
 @Composable
@@ -83,22 +96,55 @@ fun InfoRow(label: String, value: String, note: String? = null, icon: String? = 
         if (icon != null) Sym(icon, 20f, ui.cs.onSurfaceVariant, Modifier.padding(end = 12.dp))
         Txt(label, 14f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 2)
         Column(Modifier.padding(start = 12.dp).widthIn(max = 240.dp), horizontalAlignment = Alignment.End) {
-            Txt(value, 14f, ui.cs.onSurface, ui.bold, align = TextAlign.End, maxLines = 3)
+            if (value.isNotEmpty()) Txt(value, 14f, ui.cs.onSurface, ui.bold, align = TextAlign.End, maxLines = 3)
             if (note != null) Txt(note, 12f, ui.cs.onSurfaceVariant, ui.regular, align = TextAlign.End, maxLines = 3)
         }
     }
 }
 
-/** The page's main number large, with a line under it. */
+/**
+ * A number's page's top: the number large with a line under it, then its card's own graphic, large (each page its card's,
+ * not a generic chart: the user's ask, 2026-12-05).
+ */
 @Composable
-fun Big(value: String, note: String, extra: (@Composable () -> Unit)? = null) {
+fun Hero(value: String, note: String, graphic: @Composable BoxScope.() -> Unit) {
     val ui = LocalUi.current
-    Column(Modifier.fillMaxWidth().listInset().padding(start = 4.dp, top = 8.dp, bottom = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Txt(value, 44f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
-            if (extra != null) Box(Modifier.padding(start = 12.dp)) { extra() }
-        }
+    Column(Modifier.fillMaxWidth().listInset().padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
+        Txt(value, 44f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
         Txt(note, 15f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 2)
+        Box(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 8.dp), contentAlignment = Alignment.Center, content = graphic)
+    }
+}
+
+/**
+ * A label and its value with a bar under them, filled [step] of [steps] in [color]: how a level sits on its scale (each
+ * pollutant, each pollen), as the Pollen card's bars.
+ */
+@Composable
+fun BarRow(label: String, value: String, note: String?, step: Int, steps: Int, color: androidx.compose.ui.graphics.Color, progress: () -> Float) {
+    val ui = LocalUi.current
+    Column(Modifier.fillMaxWidth().listRow().padding(horizontal = 15.dp, vertical = 12.dp).semantics(mergeDescendants = true) {}) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Txt(label, 14f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 2)
+            Txt(value, 14f, ui.cs.onSurface, ui.bold, Modifier.padding(start = 12.dp), align = TextAlign.End, maxLines = 1)
+        }
+        com.jlees.miweather.home.LevelBar(step, steps, color, progress, Modifier.fillMaxWidth().padding(top = 8.dp).height(8.dp))
+        if (note != null) Txt(note, 13f, ui.cs.onSurfaceVariant, ui.regular, Modifier.padding(top = 6.dp), lineHeight = 18f)
+    }
+}
+
+/**
+ * A page's top on a scale with coloured bands (air quality, UV): [value] and [note] in a panel washed in [band], the
+ * band it's in, over its graphic; [graphic] gets the colour its markers cut out of (the panel over the page).
+ */
+@Composable
+fun BandHero(value: String, note: String, band: androidx.compose.ui.graphics.Color, graphic: @Composable (hole: androidx.compose.ui.graphics.Color) -> Unit) {
+    val ui = LocalUi.current
+    val wash = band.copy(alpha = if (ui.isDark) 0.16f else 0.22f)
+    Column(Modifier.fillMaxWidth().listInset().clip(androidx.compose.foundation.shape.RoundedCornerShape(ui.radius.coerceAtMost(28).dp)).background(wash).padding(20.dp)) {
+        Txt(value, 44f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
+        Txt(note, 15f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 2)
+        Box(Modifier.fillMaxWidth().padding(top = 20.dp), contentAlignment = Alignment.Center) { graphic(wash.compositeOver(ui.cs.surfaceContainerLow)) }
     }
 }
 
@@ -109,28 +155,6 @@ fun Explain(text: String) {
     Txt(text, 14f, ui.cs.onSurfaceVariant, ui.regular, Modifier.listInset().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 8.dp), lineHeight = 20f)
 }
 
-/**
- * One of the home page's detail tiles: a symbol and its name, the value large, and a line of what it means. Tapping it
- * opens its page. [extra] draws something under the value (a compass, a bar).
- */
-@Composable
-fun Tile(icon: String, title: String, value: String, note: String?, modifier: Modifier = Modifier, extra: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
-    val ui = LocalUi.current
-    val press = remember { MutableInteractionSource() }
-    val shape = RoundedCornerShape(ui.radius.coerceAtMost(20).dp)
-    Column(
-        modifier.pressScale(press).clip(shape).background(ui.cs.surfaceContainerHighest).touchable(source = press, onClick = onClick)
-            .heightIn(min = 132.dp).padding(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Sym(icon, 18f, ui.cs.primary, Modifier.padding(end = 8.dp))
-            Txt(title, 13f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
-        }
-        Txt(value, 26f, ui.cs.onSurface, ui.extrabold, Modifier.padding(top = 8.dp), maxLines = 1)
-        extra?.invoke()
-        if (note != null) Txt(note, 13f, ui.cs.onSurfaceVariant, ui.regular, Modifier.padding(top = 4.dp), maxLines = 3, lineHeight = 18f)
-    }
-}
 
 /**
  * A day's low-to-high as a bar on the scale of the whole forecast ([min]..[max]): the 16 days' bars line up, so a warm
@@ -158,7 +182,9 @@ fun ChipButton(label: String, on: Boolean, onClick: () -> Unit) {
     val bg by animateColorAsState(if (on) ui.cs.primaryContainer else ui.cs.surfaceContainerHigh, label = "chip")
     val press = remember { MutableInteractionSource() }
     Box(
-        Modifier.pressScale(press).height(40.dp).clip(CircleShape).background(bg).touchable(source = press, onClick = onClick).padding(horizontal = 16.dp),
+        // (TalkBack: a tab, said as selected when it's the one showing)
+        Modifier.pressScale(press).height(40.dp).clip(CircleShape).background(bg).touchable(source = press, onClick = onClick)
+            .semantics { role = androidx.compose.ui.semantics.Role.Tab; selected = on }.padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) { Txt(label, 14f, if (on) ui.cs.onPrimaryContainer else ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1) }
 }
@@ -179,14 +205,26 @@ data class Pt(val t: Long, val v: Double)
 /**
  * mi.'s chart (drawn in a Canvas): a 2dp `primary` line with a fading fill under it, dashed grid lines for the value
  * labels at the left, the first and last times under the baseline, and the point nearest now ringed. [bars]: columns
- * instead of a line (rain amounts, chances). Touching it shows the value at the finger in a tooltip.
+ * instead of a line (rain amounts, chances). Touching it shows the value at the finger in a tooltip. [unit]: said after
+ * each value to TalkBack ("12 mph"), where the labels leave it out to stay short. [valueColor]: the line (or each bar)
+ * coloured by its value, as its page's graphic colours it (pressure low red to high blue, the air quality's bands);
+ * [second]: another line under it (Feels Like's real temperature), the gap between them filled in those colours.
+ * [onPick]: the time of the point under the finger as it's touched or dragged along, null when it's let go: the page's
+ * graphic above follows it (the user's ask, 2026-12-06: panning along the graph changes the graphic).
  */
 @Composable
 fun Chart(
     points: List<Pt>, format: (Double) -> String, timeLabel: (Long) -> String, modifier: Modifier = Modifier,
-    bars: Boolean = false, floor: Double? = null, ceiling: Double? = null, now: Long? = null,
+    bars: Boolean = false, floor: Double? = null, ceiling: Double? = null, now: Long? = null, unit: String = "",
+    valueColor: ((Double) -> Color)? = null, second: List<Pt>? = null, onPick: ((Long?) -> Unit)? = null,
 ) {
     if (points.size < 2) return
+    // (TalkBack: the chart said in words, its low and high and when; it's the only forecast of its number on some pages)
+    val lowPt = points.minBy { it.v }; val highPt = points.maxBy { it.v }
+    // (the span from its own times: a day 10 days out, or pressure from 12 hours back, were read as "Next 24 hours")
+    fun v(x: Double) = format(x) + if (unit.isEmpty()) "" else " $unit"
+    val hours = ((points.last().t - points.first().t) / 3600 + 1).toInt()
+    val said = "$hours hours from ${timeLabel(points.first().t)}: low ${v(lowPt.v)} at ${timeLabel(lowPt.t)}, high ${v(highPt.v)} at ${timeLabel(highPt.t)}"
     val ui = LocalUi.current
     val primary = ui.cs.primary
     val grid = ui.cs.outlineVariant
@@ -196,15 +234,21 @@ fun Chart(
     val style = TextStyle(color = label, fontSize = 11.sp, fontFamily = ui.font)
     val tipStyle = TextStyle(color = tipFg, fontSize = 12.sp, fontFamily = ui.font, fontWeight = ui.bold)
     var touch by remember(points) { mutableStateOf<Float?>(null) }
-    val lo = floor ?: points.minOf { it.v }; val hiRaw = ceiling ?: points.maxOf { it.v }
+    // (the point under [x] told to the page, as the drawing finds it below: the plot starts 44dp in)
+    val latestPick = rememberUpdatedState(onPick)
+    fun androidx.compose.ui.input.pointer.PointerInputScope.pick(x: Float?) {
+        val report = latestPick.value ?: return
+        if (x == null) return report(null)
+        val left = 44.dp.toPx(); val t0 = points.first().t; val t1 = points.last().t
+        val t = t0 + ((x - left) / (size.width - left).coerceAtLeast(1f)).coerceIn(0f, 1f) * (t1 - t0)
+        report(points.minByOrNull { kotlin.math.abs(it.t - t) }?.t)
+    }
+    val all = if (second.isNullOrEmpty()) points else points + second
+    val lo = floor ?: all.minOf { it.v }; val hiRaw = ceiling ?: all.maxOf { it.v }
     val hi = if (hiRaw - lo < 1e-6) lo + 1 else hiRaw
     Canvas(
-        modifier.fillMaxWidth().height(170.dp).listInset()
-            .pointerInput(points) {
-                // sideways only: a vertical drag that starts on the chart still scrolls the page
-                detectHorizontalDragGestures(onDragStart = { touch = it.x }, onDragEnd = { touch = null }, onDragCancel = { touch = null }) { c, _ -> touch = c.position.x }
-            }
-            .pointerInput(points) { detectTapGestures(onPress = { touch = it.x; tryAwaitRelease(); touch = null }) },
+        modifier.fillMaxWidth().height(170.dp).listInset().semantics { contentDescription = said }
+            .touchAlong(points) { x -> touch = x; pick(x) },
     ) {
         val left = 44.dp.toPx(); val top = 8.dp.toPx(); val bottom = size.height - 18.dp.toPx()
         val w = size.width - left; val h = bottom - top
@@ -221,17 +265,32 @@ fun Chart(
         val first = measurer.measure(timeLabel(t0), style); val last = measurer.measure(timeLabel(t1), style)
         drawText(first, topLeft = Offset(left, bottom + 3.dp.toPx()))
         drawText(last, topLeft = Offset(size.width - last.size.width, bottom + 3.dp.toPx()))
+        // (by value: each height its colour, top to bottom)
+        val ink: Brush = valueColor?.let { vc -> Brush.verticalGradient(*(0..8).map { i -> i / 8f to vc(hi - (hi - lo) * i / 8) }.toTypedArray(), startY = top, endY = bottom) }
+            ?: androidx.compose.ui.graphics.SolidColor(primary)
+        fun dotColor(v: Double) = valueColor?.invoke(v) ?: primary
         if (bars) {
             val bw = (w / points.size * 0.6f).coerceAtLeast(1.5f)
-            points.forEach { p -> if (p.v > lo) drawRoundRect(primary.copy(alpha = 0.75f), Offset(x(p.t) - bw / 2, y(p.v)), Size(bw, bottom - y(p.v)), CornerRadius(bw / 3)) }
+            points.forEach { p -> if (p.v > lo) drawRoundRect((valueColor?.invoke(p.v) ?: primary).copy(alpha = 0.75f), Offset(x(p.t) - bw / 2, y(p.v)), Size(bw, bottom - y(p.v)), CornerRadius(bw / 3)) }
         } else {
-            val path = Path().apply { moveTo(x(points[0].t), y(points[0].v)); points.drop(1).forEach { lineTo(x(it.t), y(it.v)) } }
-            val fill = Path().apply { addPath(path); lineTo(x(t1), bottom); lineTo(x(t0), bottom); close() }
-            drawPath(fill, Brush.verticalGradient(listOf(primary.copy(alpha = 0.25f), primary.copy(alpha = 0f)), top, bottom))
-            drawPath(path, primary, style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
+            fun line(ps: List<Pt>) = Path().apply { moveTo(x(ps[0].t), y(ps[0].v)); ps.drop(1).forEach { lineTo(x(it.t), y(it.v)) } }
+            val path = line(points)
+            val under = second?.takeIf { it.size >= 2 }
+            if (under != null) {
+                // the gap between the two lines, filled in its colours; the other line thin and quiet
+                val gap = Path().apply { addPath(path); under.asReversed().forEach { lineTo(x(it.t), y(it.v)) }; close() }
+                drawPath(gap, ink, alpha = 0.5f)
+                drawPath(line(under), label.copy(alpha = 0.7f), style = Stroke(1.5.dp.toPx(), cap = StrokeCap.Round))
+            } else {
+                val fill = Path().apply { addPath(path); lineTo(x(t1), bottom); lineTo(x(t0), bottom); close() }
+                if (valueColor == null) drawPath(fill, Brush.verticalGradient(listOf(primary.copy(alpha = 0.25f), primary.copy(alpha = 0f)), top, bottom))
+                else drawPath(fill, ink, alpha = 0.18f)
+            }
+            drawPath(path, ink, style = Stroke(if (valueColor != null) 3.dp.toPx() else 2.dp.toPx(), cap = StrokeCap.Round))
             val dotR = if (points.size > 60) 1.5.dp.toPx() else 3.dp.toPx()
-            if (points.size <= 60) points.forEach { drawCircle(primary, dotR / 2, Offset(x(it.t), y(it.v))) }
-            now?.let { n -> points.minByOrNull { kotlin.math.abs(it.t - n) }?.let { p -> drawCircle(primary, 5.dp.toPx(), Offset(x(p.t), y(p.v)), style = Stroke(1.5.dp.toPx())) } }
+            // (mi-brand: 3 dp dots, 1.5 dp past 60 points; past 60 there were none)
+            points.forEach { drawCircle(dotColor(it.v), dotR / 2, Offset(x(it.t), y(it.v))) }
+            now?.let { n -> points.minByOrNull { kotlin.math.abs(it.t - n) }?.let { p -> drawCircle(dotColor(p.v), 5.dp.toPx(), Offset(x(p.t), y(p.v)), style = Stroke(1.5.dp.toPx())) } }
         }
         touch?.let { tx ->
             val p = points.minByOrNull { kotlin.math.abs(x(it.t) - tx) } ?: return@let

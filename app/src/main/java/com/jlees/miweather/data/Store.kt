@@ -39,10 +39,13 @@ class JsonStore(private val dir: File) {
         }
     }
 
+    /** The file saved under [key] gone, if there is one. */
+    fun delete(key: String) { File(dir, "$key.json").delete() }
+
     /**
      * A failed write (storage full) keeps the last good file; the next change tries again. Written as a stream, never as
-     * one string, so big values (an extension's megabytes of saved data) don't need twice their size in memory. A [key]
-     * may have folders ("extension_storage/<id>").
+     * one string, so big values (a place's forecasts) don't need twice their size in memory. A [key]
+     * may have folders ("pictures/<name>").
      */
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @Synchronized
@@ -63,15 +66,19 @@ class JsonStore(private val dir: File) {
  * changes: state that keeps changing (a download's progress) is still written every [delayMs], not only once it stops.
  */
 class Saver<T>(private val delayMs: Long, private val read: () -> T, private val write: (T) -> Unit) {
-    /** The value on disk: the one loaded, then the last one written. State is immutable, so the same object is unchanged. */
+    /** The value on disk: the one loaded, then the last one written. Compared by value (the states are data classes, lists and maps). */
     @Volatile private var written: Any? = null
+    /** One write at a time: [writeNow] runs off the main thread now, beside the delayed writer. */
+    private val writing = Any()
 
     /** Writes the state now if it changed since it was last on disk (leaving the app does this every time). */
-    fun writeNow() { val v = read(); if (v !== written) { write(v); written = v } }
+    // (compared by value: a store handing over a fresh copy each time, `toMap()`, was written and synced every time)
+    fun writeNow() { synchronized(writing) { val v = read(); if (v != written) { write(v); written = v } } }
 
     fun launchIn(scope: CoroutineScope) = scope.launch {
         written = read()
-        snapshotFlow(read).drop(1).conflate().collect { delay(delayMs); val v = read(); withContext(Dispatchers.IO) { write(v) }; written = v }
+        // (read under the lock as it's written, so an older value never lands after a newer one)
+        snapshotFlow(read).drop(1).conflate().collect { delay(delayMs); withContext(Dispatchers.IO) { synchronized(writing) { val v = read(); write(v); written = v } } }
     }
 }
 

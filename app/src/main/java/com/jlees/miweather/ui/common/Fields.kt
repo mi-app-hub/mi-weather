@@ -3,7 +3,6 @@ package com.jlees.miweather.ui.common
 
 import androidx.compose.ui.draw.clip
 
-import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,36 +15,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jlees.miweather.ui.common.*
-
-/** A text field with a clear (×) button. */
-@Composable
-fun ClearableField(
-    value: String, onChange: (String) -> Unit, fr: FocusRequester = remember { FocusRequester() }, modifier: Modifier = Modifier,
-    placeholder: String? = null,
-) {
-    val ui = LocalUi.current
-    Row(
-        modifier.fillMaxWidth().height(56.dp).background(ui.cs.surfaceContainerHighest, RoundedCornerShape(16.dp)).padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        BasicTextField(
-            value, onChange, Modifier.weight(1f).focusRequester(fr), singleLine = true,
-            textStyle = TextStyle(color = ui.cs.onSurface, fontFamily = ui.font, fontWeight = FontWeight.W600, fontSize = 16.sp),
-            cursorBrush = SolidColor(ui.cs.primary),
-            decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty() && placeholder != null) Txt(placeholder, 16f, ui.cs.onSurfaceVariant, ui.regular)
-                    inner()
-                }
-            },
-        )
-        ClearButton(value.isNotEmpty()) { onChange(""); fr.requestFocus() }
-    }
-}
 
 /** A field's clear (×): 48dp to tap, it pops in when there's text and out when there isn't. */
 @Composable

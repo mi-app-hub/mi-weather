@@ -65,3 +65,10 @@ object DataTransfer {
         }
     }
 }
+
+/**
+ * The places restoring [this] would add beside [have]: those not here already, never the other phone's My Location (it'd
+ * stand here as where you are). "Adds 3 places" was said of a backup of the very places already here.
+ */
+fun Backup.newPlaces(have: List<com.jlees.miweather.weather.Place>): List<com.jlees.miweather.weather.Place> =
+    places.filter { p -> p.id != com.jlees.miweather.location.Locate.ID && have.none { it.id == p.id } }

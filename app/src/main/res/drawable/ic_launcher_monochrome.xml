@@ -8,8 +8,8 @@
     <group android:translateX="30.67" android:translateY="30.67" android:scaleX="0.467" android:scaleY="0.467">
         <group>
             <clip-path android:pathData="M-10,-10 H110 V110 H-10 Z M58,78 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0 Z" />
-            <!-- the cloud 12% larger, inside the ring's clip, so the ring stays where it is -->
-            <group android:pivotX="50" android:pivotY="50" android:scaleX="1.12" android:scaleY="1.12">
+            <!-- the cloud 35% larger, inside the ring's clip, so the ring stays where it is -->
+            <group android:pivotX="50" android:pivotY="50" android:scaleX="1.35" android:scaleY="1.35">
                 <path android:fillColor="#FFFFFFFF" android:pathData="M17,56 a14,14 0 1,1 28,0 a14,14 0 1,1 -28,0 Z M31,44 a20,20 0 1,1 40,0 a20,20 0 1,1 -40,0 Z M56,56 a13,13 0 1,1 26,0 a13,13 0 1,1 -26,0 Z M28,54 H72 A11,11 0 0,1 83,65 A11,11 0 0,1 72,76 H28 A11,11 0 0,1 17,65 A11,11 0 0,1 28,54 Z" />
             </group>
         </group>

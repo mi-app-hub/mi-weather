@@ -25,8 +25,8 @@ class Updater(private val vm: WeatherViewModel) {
             if (result.isSuccess) vm.updateSettings { copy(lastUpdateCheck = now) }
             return@launch
         }
-        // never over a dialog that's open (a name being typed): after it
-        snapshotFlow { vm.ask }.first { it == null }
+        // never over a dialog that's open (a name being typed) or What's New: after them, one at a time
+        snapshotFlow { vm.ask == null && vm.whatsNew.notes == null && !vm.whatsNew.loading }.first { it }
         offer(release)
     }
 

@@ -9,6 +9,7 @@ import com.jlees.miweather.Ask
 import com.jlees.miweather.WeatherViewModel
 import com.jlees.miweather.data.DataTransfer
 import com.jlees.miweather.data.ImportError
+import com.jlees.miweather.data.newPlaces
 import com.jlees.miweather.ui.common.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -30,9 +31,10 @@ fun backupSection(vm: WeatherViewModel) = SettingsSection("data", "Backup & Rese
 
 @Composable
 private fun WipeItem(vm: WeatherViewModel) {
-    val activity = LocalContext.current as android.app.Activity
+    val activity = androidx.activity.compose.LocalActivity.current
+    val ask = com.jlees.miweather.rememberScreenAsk(vm) // (it acts through this screen: gone with it)
     Item("delete", "Wipe All Data", "Delete your places, saved forecasts and settings", danger = true, onClick = {
-        vm.ask = Ask("Wipe mi. Weather?", "Every place, saved forecast and setting will be deleted for good, and mi. Weather will start again as if just installed. This can't be undone.", "Wipe App", destructive = true) { vm.wipeAll(activity) }
+        ask(Ask("Wipe mi. Weather?", "Every place, saved forecast and setting will be deleted for good, and mi. Weather will start again as if just installed. This can't be undone.", "Wipe App", destructive = true) { activity?.let { vm.wipeAll(it) } })
     })
 }
 
@@ -60,10 +62,11 @@ private fun RestoreItem(vm: WeatherViewModel) {
         scope.launch {
             withContext(Dispatchers.IO) { runCatching { DataTransfer.import(ctx, uri) } }
                 .onSuccess { b ->
-                    val n = b.places.size
-                    vm.ask = Ask("Restore Backup?", "This replaces your settings and adds ${if (n == 1) "1 place" else "$n places"}. Your places stay.", "Restore") { vm.restore(b) }
+                    val n = b.newPlaces(vm.places.places).size
+                    val adds = when (n) { 0 -> ""; 1 -> " and adds 1 place"; else -> " and adds $n places" }
+                    vm.ask = Ask("Restore Backup?", "This replaces your settings$adds. Your places stay.", "Restore") { vm.restore(b) }
                 }
-                .onFailure { e -> vm.ask = Ask((e as? ImportError)?.title ?: "Couldn't Import", (e as? ImportError)?.message ?: "This file couldn't be read.") }
+                .onFailure { e -> vm.ask = Ask((e as? ImportError)?.title ?: "Couldn't Restore", (e as? ImportError)?.message ?: "This file couldn't be read.") }
         }
     }
     Item("download", "Restore", "Bring back everything from a backup file", onClick = { opener.launch(arrayOf("*/*")) })

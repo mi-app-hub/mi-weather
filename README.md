@@ -23,21 +23,22 @@
 **mi. Weather** is a weather app that never sends you somewhere else to find out more. Open it to today's weather where
 you are: the temperature, what it feels like, and a line about what's coming ("Rain likely from 3 PM"). Below are the
 next 24 hours and 16 days, then a tile for every number (wind, humidity, UV, rain, pressure, visibility, sunrise and
-sunset, the moon, air quality and pollen, and how today compares with normal), and each one opens a page with a chart
-and plain words on what it means. Watch rain move on the radar, read severe weather alerts in full, and see the
-records for any date. Save as many places as you like and swipe between them.
+sunset, the moon, air quality and pollen), and each one opens a page with a chart
+and plain words on what it means. Watch rain move on the radar, and read severe weather alerts in full. Save as many places as you like and swipe between them.
 
 **[Download](https://github.com/mi-app-hub/mi-weather/releases/latest)** · [Website & user guide](https://mi-app-hub.github.io/mi-weather/)
 
 ## Highlights
 - **Everything in the app**: every number explains itself, with a chart of what's coming. No "more on the website".
 - **Hour by hour and 16 days**, with temperature, rain, wind and UV charts, and each day's full details.
-- **Radar**: the last two hours of rain and snow, looping over a map in your theme.
+- **Radar**: NOAA's radar for the lower 48 every 5 minutes, or RainViewer's worldwide, morphing over a map that works offline.
+- **Rain arrival**: the radar's own timing, "Rain in about 25 minutes", on the home page and in the Rain Soon notification.
+- **Best Time**: when in the next day is best for a walk, a run or a ride.
+- **A living sky**: clouds, rain, snow, fog, stars and the sun's light behind the home page, and the big temperature dressed for the weather (rain running off it, snow on it, icicles in hard frost). Each can be switched off.
 - **Air quality and pollen**: the index, every pollutant and what it means for you.
 - **Alerts**: US warnings and watches, read in full, with optional notifications.
-- **History**: today against the 1991–2020 normal, and the record high and low for every date since 1940.
 - **One Pill**: + adds a place, hold to search, swipe right for your places, left for Settings, up for the radar.
-- **A widget and a morning forecast**, both optional.
+- **Widgets and notifications**: three widget sizes; current conditions, severe weather, rain soon, a morning forecast and air, UV and pollen notices, all optional.
 - **Private**: no account, no tracking; your location is used only for My Location, rounded to about a kilometre.
 
 ## Install
@@ -59,5 +60,7 @@ Download the latest APK from [Releases](https://github.com/mi-app-hub/mi-weather
 
 ## License
 MIT. Google Sans Flex (SIL Open Font License) and Material Symbols (Apache 2.0) keep their own licences. Weather data
-by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0), alerts from the US National Weather Service, radar from
-RainViewer, map by Esri (Esri, HERE, Garmin, © OpenStreetMap contributors).
+by [Open-Meteo.com](https://open-meteo.com) (CC BY 4.0) and [MET Norway](https://api.met.no) (CC BY 4.0), alerts and the
+US hourly forecast from the National Weather Service, radar from NOAA via the
+[Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu) and from [RainViewer](https://www.rainviewer.com), map
+from [Natural Earth](https://www.naturalearthdata.com) (public domain).

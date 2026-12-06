@@ -1,4 +1,4 @@
-// Settings' screen parts: the top bar lists scroll under, search-result headers, the default-browser banner, segmented rows.
+// Settings' screen parts: the top bar lists scroll under, search-result headers, segmented rows.
 package com.jlees.miweather.ui.settings
 
 import androidx.compose.runtime.mutableIntStateOf
@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,9 +16,9 @@ import androidx.compose.ui.unit.dp
 import com.jlees.miweather.ui.common.*
 
 /**
- * A top bar (search field, or a section's back arrow and title) that the list scrolls under: the bar sits on the sheet's
- * colour with a soft fade below it, so rows slide behind it and fade out instead of being cut off. [content] gets the
- * top padding that keeps its first row clear of the bar at rest.
+ * A top bar (a section's back arrow and title; nothing on the main page, whose search is the Pill at the bottom) that
+ * the list scrolls under: the bar sits on the sheet's colour with a soft fade below it, so rows slide behind it and fade
+ * out instead of being cut off. [content] gets the top padding that keeps its first row clear of the bar at rest.
  */
 @Composable
 internal fun TopBarOver(bg: Color, bar: @Composable () -> Unit, content: @Composable (top: androidx.compose.ui.unit.Dp) -> Unit) {
@@ -45,7 +44,6 @@ internal fun SectionHeader(icon: String?, title: String) {
     }
 }
 
-/** Expressive segmented list: large outer corners, small inner corners, 2dp gaps. */
 /** Row [i] of [count] in a segmented card: full width, a 2dp gap below, rounded outer corners. */
 @Composable
 internal fun Modifier.segment(i: Int, count: Int): Modifier {

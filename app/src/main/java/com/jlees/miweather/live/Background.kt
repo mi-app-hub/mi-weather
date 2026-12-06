@@ -1,8 +1,11 @@
-// Watching your places while mi. Weather is closed, without a constant connection: a JobScheduler check (only while
-// something uses it: Severe Weather alerts, or the widget on the home screen with Background Updates on; every 30
-// minutes for alerts, else hourly; Wi-Fi Only when chosen) refreshes the top place's forecast (all the widget shows) and
-// posts each new NWS alert once. The Daily Forecast is an alarm at the time you chose (on the minute where Android allows
-// exact alarms, else within the hour Android picks), which fetches your top place and posts the day ahead.
+// Watching the weather while mi. Weather is closed, without a constant connection: a JobScheduler check (only while
+// something uses it: Severe Weather alerts, Rain Soon, Current Conditions, the air, UV or pollen notices, or a widget on
+// the home screen with Background Updates on; every 30 minutes for alerts and Rain Soon, else hourly; Wi-Fi Only when
+// chosen). Every notification is about where you are (My Location, notifyPlace; with Update My Location, a new fix
+// first): the check refreshes its forecast (and its air, for those notices), posts each new NWS alert there once, each
+// rain coming once, and each of the day's notices once a day in the morning, and keeps Current Conditions up to date; and
+// the first place's forecast for the widget. The Daily Forecast is an alarm at the time you chose (on the minute where
+// Android allows exact alarms, else within the hour Android picks), which fetches My Location and posts the day ahead.
 package com.jlees.miweather.live
 
 import android.app.AlarmManager
@@ -31,21 +34,33 @@ object Background {
     /** Sets the background check and the daily alarm as the settings say. Cheap: call whenever they or the places change. */
     fun schedule(ctx: Context, s: Settings, places: List<Place>) {
         val js = ctx.getSystemService(JobScheduler::class.java)
-        val alerts = s.severeAlerts && places.any { it.usAlerts }
-        val widgets = s.backgroundUpdates && Widgets.anyPlaced(ctx)
-        if (!alerts && !widgets) js.cancel(PERIODIC)
-        else js.schedule(JobInfo.Builder(PERIODIC, ComponentName(ctx, CheckJob::class.java))
-            .setPeriodic(if (alerts) 30 * 60_000L else 60 * 60_000L, if (alerts) 10 * 60_000L else 20 * 60_000L)
-            .setRequiredNetworkType(if (s.wifiOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
+        // (every notification is about My Location, so where it is decides: call again when it moves)
+        val every = checkEvery(s, places, widgets = s.backgroundUpdates && Widgets.anyPlaced(ctx))
+        val network = if (s.wifiOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY
+        // the same check already set: left be (scheduling it again restarts its clock, every app start and place change
+        // pushing the next check back a whole period, and stops it if it's running)
+        @Suppress("DEPRECATION") val same = js.getPendingJob(PERIODIC)?.let { it.intervalMillis == every && it.networkType == network } == true
+        if (every == null) js.cancel(PERIODIC)
+        else if (!same) js.schedule(JobInfo.Builder(PERIODIC, ComponentName(ctx, CheckJob::class.java))
+            .setPeriodic(every, every / 3)
+            .setRequiredNetworkType(network)
             .setPersisted(true).build())
-        if (s.dailyForecast && places.isNotEmpty()) dailyAlarm(ctx, s.dailyAt) else ctx.getSystemService(AlarmManager::class.java).cancel(dailyIntent(ctx))
+        if (s.dailyForecast && notifyPlace(places) != null) dailyAlarm(ctx, s.dailyAt) else ctx.getSystemService(AlarmManager::class.java).cancel(dailyIntent(ctx))
     }
 
-    /** A check as soon as there's a network (a widget just added, its refresh button). */
-    fun checkSoon(ctx: Context) {
+    /**
+     * A check as soon as there's a network (a widget just added, a notice switched on). [manual]: the widget's refresh
+     * button, which fetches the widget's place even with Background Updates off (it was asked for). [wifiOnly]: waits for
+     * Wi-Fi, as Settings › Wi-Fi Only says widgets and notifications do.
+     */
+    fun checkSoon(ctx: Context, manual: Boolean, wifiOnly: Boolean) {
         ctx.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(NOW, ComponentName(ctx, CheckJob::class.java))
-            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setOverrideDeadline(60_000).build())
+            .setRequiredNetworkType(if (wifiOnly) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
+            // (a deadline runs it even without what it requires: with Wi-Fi Only, mobile data a minute on)
+            .apply { if (!wifiOnly) setOverrideDeadline(60_000) }
+            .setExtras(android.os.PersistableBundle().apply { putBoolean(MANUAL, manual) }).build())
     }
+    const val MANUAL = "manual"
 
     fun cancelAll(ctx: Context) {
         ctx.getSystemService(JobScheduler::class.java).cancelAll()
@@ -53,42 +68,142 @@ object Background {
     }
 
     /**
-     * The check: the first place's forecast when it's due (the widget shows only that one), and new alerts for every US
-     * place when Severe Weather is on. Off the main thread.
+     * The check: the first place's forecast when it's due (the widget shows only that one), My Location's for the
+     * notifications (with Update My Location, a new fix first) and its new alerts when Severe Weather is on. Off the main
+     * thread.
      */
-    fun check(ctx: Context) {
+    fun check(ctx: Context, manual: Boolean = false) {
         val d = WeatherData.get(ctx)
         val s = d.settings
         val now = System.currentTimeMillis()
-        d.places.places.firstOrNull()?.let { p -> if (s.backgroundUpdates) runCatching { fetchForecast(p, d.data, force = false)?.let { d.data.forecasts[p.id] = it } } }
-        if (s.severeAlerts) for (p in d.places.places.filter { it.usAlerts }) {
-            runCatching { Nws.alerts(p.lat, p.lon) }.getOrNull()?.let { al ->
+        follow(ctx, d, s)
+        // a forecast only for something that shows it while the app's closed (the widget: the first place; Current
+        // Conditions) or tells you about it (Rain Soon, UV: My Location), its air only for the air and pollen notices
+        // (nothing to keep up to date otherwise: the app refreshes itself when it's opened); each as gently as the app asks
+        val blend = s.forecastModel == com.jlees.miweather.data.ForecastModel.BLEND
+        fun forecast(p: Place) = runCatching { fetchForecast(p, d.data, force = false, blend = blend)?.let { d.data.forecasts[p.id] = it.forecast; d.data.others[p.id] = it.others } }
+            .onFailure { d.data.keptFrom(p.id, it) }
+        // (the same place asked twice is fetched once: a forecast under 15 minutes old isn't asked for again)
+        if ((manual || s.backgroundUpdates) && Widgets.anyPlaced(ctx)) d.places.places.firstOrNull()?.let(::forecast)
+        val here = notifyPlace(d.places.places)
+        var extras: Fetched? = null
+        if (here != null) {
+            // (the air and pollen notices need its forecast too: its time zone says when the morning is)
+            if (s.currentConditions || s.rainSoon || s.uvNotice || s.airNotice || s.pollenNotice) forecast(here)
+            // (air quality and, when due, alerts, both kept: the alerts were fetched, thrown away and asked for again)
+            if (s.airNotice || s.pollenNotice) extras = runCatching { fetchExtras(here, d.data, force = false) }.getOrNull()?.also { d.data.put(here.id, it) }
+            notices(ctx, s, here, d.data, now / 1000)
+        }
+        if (s.severeAlerts) here?.takeIf { it.usAlerts }?.let { p ->
+            // (asked only when due, once: they were asked again whenever they weren't due, and straight after a failure)
+            val got = extras ?: runCatching { fetchExtras(p, d.data, force = false, airToo = false) }.getOrNull()
+            (got?.alerts ?: d.data.alerts[p.id])?.let { al ->
                 d.data.alerts[p.id] = al
-                active(al.list, now / 1000).filter { it.severity in setOf("Extreme", "Severe", "Moderate") }
+                active(al.list, now / 1000).filter(::notifiable)
                     .forEach { if (once(ctx, it.id)) Notify.alert(ctx, p, it) }
             }
         }
         d.data.writeNow()
         Widgets.updateAll(ctx)
+        Notify.refreshCurrent(ctx)
     }
 
-    /** The morning notification: your first place's day ahead ("72° / 55° · Partly Cloudy · rain likely from 3 PM"). */
+    /**
+     * What the radar reads for [p] (radar/Arrival.kt): null when it can't say. RainViewer's frame list fetched for it when
+     * that's the source.
+     */
+    private fun radarRead(ctx: Context, s: Settings, p: Place, f: Forecast): com.jlees.miweather.radar.RainArrival? = runCatching {
+        val frames = if (s.radarSource == com.jlees.miweather.data.RadarSource.NOAA) null else RainViewer.frames()
+        kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeoutOrNull(90_000) { com.jlees.miweather.radar.radarArrival(ctx, p, f, s, frames) } }
+    }.getOrNull().also { if (!com.jlees.miweather.MainActivity.started) com.jlees.miweather.radar.trimRadarMemory() } // (no screen: the set read for it isn't held, tens of MB)
+
+    /**
+     * The notices about My Location [p] beyond alerts: Rain Soon once for each rain coming, and the air, UV and pollen
+     * notices once a day each, in the morning at the place, only when it's bad (Rules.kt decides).
+     */
+
+    private fun notices(ctx: Context, s: Settings, p: Place, store: ForecastStore, now: Long) {
+        val f = store.forecasts[p.id]
+        val h24 = android.text.format.DateFormat.is24HourFormat(ctx)
+        // Rain Soon by the radar when the forecast expects rain soon enough to ask it (radarWorthAsking): its own minutes
+        // ("Rain in about 25 minutes"); the forecast's hour only when the radar can't say (rainSoonNotice). One rain told once
+        // (rainToldNear)
+        if (s.rainSoon && f != null) {
+            val radar = if (radarWorthAsking(f, now)) radarRead(ctx, s, p, f) else null
+            com.jlees.miweather.radar.rainSoonNotice(radar, f, now, f.zone, h24)?.let { n ->
+                if (onceRain(ctx, p.id, n.starts)) Notify.notice(ctx, Notify.RAIN, "rain", p, n.title, n.words, if (n.snow) R.drawable.sym_weather_snowy else R.drawable.sym_rainy)
+            }
+        }
+        val zone = f?.zone ?: return
+        if (!morningAt(now, zone)) return
+        val today = dateAt(now, zone)
+        if (s.uvNotice) f.days.getOrNull(todayIndex(f, now))?.takeIf { it.date == today.toString() && uvNoticeDue(it) }?.let { day ->
+            if (once(ctx, "uv:${p.id}:$today")) {
+                val lv = uvLevel(day.uvMax)
+                Notify.notice(ctx, Notify.UV, "uv", p, "UV ${lv.label.lowercase()} today", "Up to ${uvShown(day.uvMax)} around midday. ${lv.advice}", R.drawable.sym_clear_day)
+            }
+        }
+        val air = store.air[p.id] ?: return
+        val us = usesUsAqi(p.countryCode)
+        if (s.airNotice) worstAqiToday(air, us, now, zone)?.takeIf { airNoticeDue(it, us) }?.let { aqi ->
+            if (once(ctx, "air:${p.id}:$today")) {
+                val lv = if (us) usAqiLevel(aqi) else euAqiLevel(aqi)
+                Notify.notice(ctx, Notify.AIR, "air", p, "Air ${lv.label.lowercase()} today", "Up to $aqi (${if (us) "US" else "European"} AQI). ${lv.advice}", R.drawable.sym_masks)
+            }
+        }
+        if (s.pollenNotice) highPollen(air).takeIf { it.isNotEmpty() }?.let { high ->
+            if (once(ctx, "pollen:${p.id}:$today")) {
+                val (type, lv) = high.first()
+                val others = high.drop(1).map { it.first.lowercase() }
+                Notify.notice(ctx, Notify.POLLEN, "pollen", p, "$type pollen ${lv.label.lowercase()}",
+                    (if (others.isEmpty()) "" else "Also ${others.joinToString(" and ")}. ") + lv.advice, R.drawable.sym_local_florist)
+            }
+        }
+    }
+
+    /**
+     * Settings › Update My Location: a new coarse fix while the app is closed (with "Allow all the time"), so My Location
+     * (and every notification) is where you are. Moved, its old forecast goes (it was for somewhere else) and the change is saved at once.
+     */
+    private fun follow(ctx: Context, d: WeatherData.Loaded, s: Settings) {
+        if (!s.backgroundLocation || !com.jlees.miweather.location.Locate.allowedAlways(ctx)) return
+        val was = d.places[com.jlees.miweather.location.Locate.ID] ?: return
+        val p = runCatching { kotlinx.coroutines.runBlocking { com.jlees.miweather.location.Locate.here(ctx, was) } }.getOrNull() ?: return
+        // a wobble within a grid step or so isn't a move: only the fix's time and name change, and what was fetched stays
+        if (!movedFar(was, p)) d.places.moveHere(wobbled(was, p))
+        else {
+            d.places.moveHere(p)
+            d.data.forecasts.remove(p.id); d.data.air.remove(p.id); d.data.alerts.remove(p.id); d.data.others.remove(p.id)
+        }
+        d.places.saver.writeNow()
+        // moved (into the US or out of it, say): the check as often as it's now needed
+        if (p.countryCode != was.countryCode) schedule(ctx, s, d.places.places)
+    }
+
+    /** The morning notification: My Location's day ahead ("72° / 55° · Partly Cloudy · rain likely from 3 PM"). */
     fun daily(ctx: Context) {
         val d = WeatherData.get(ctx)
         val s = d.settings
         if (!s.dailyForecast) return
-        val p = d.places.places.firstOrNull() ?: return
-        val f = runCatching { OpenMeteo.forecast(p.lat, p.lon) }.getOrNull()?.also { d.data.forecasts[p.id] = it; d.data.writeNow() } ?: d.data.forecasts[p.id] ?: return
+        follow(ctx, d, s)
+        val p = notifyPlace(d.places.places) ?: return
+        // (fetched as the app does: at most every 15 minutes, blended and with the stand-ins, gently; with Wi-Fi Only on a
+        // metered network, what's saved, as the background check waits)
+        val metered = runCatching { ctx.getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered }.getOrDefault(false)
+        val f = (if (s.wifiOnly && metered) null else runCatching { fetchForecast(p, d.data, force = false, blend = s.forecastModel == com.jlees.miweather.data.ForecastModel.BLEND) }
+            .onFailure { d.data.keptFrom(p.id, it); d.data.writeNow() }.getOrNull())
+            ?.also { d.data.forecasts[p.id] = it.forecast; d.data.others[p.id] = it.others; d.data.writeNow() }?.forecast ?: d.data.forecasts[p.id] ?: return
         val now = System.currentTimeMillis() / 1000
         val u = s.units()
         // no forecast for today (offline, and the saved one is too old): better no notification than a wrong day's
         val day = f.days[todayOrNull(f, now) ?: return]
         val h24 = android.text.format.DateFormat.is24HourFormat(ctx)
         val title = "${u.t(day.hi)} / ${u.t(day.lo)} · ${condition(day.code).label}"
-        val text = outlook(f, now, u) { clock(it, f.zone, h24) } + (if (day.uvMax >= 6) ". UV ${uvLevel(day.uvMax).label.lowercase()} around midday" else "")
+        val text = outlook(f, now, u) { clock(it, f.zone, h24) } + (if (uvLevel(day.uvMax).step >= 2) ". UV ${uvLevel(day.uvMax).label.lowercase()} around midday" else "")
         val icon = com.jlees.miweather.ui.common.SymbolRes[condition(day.code).day] ?: R.drawable.sym_partly_cloudy_day
         Notify.daily(ctx, p, title, text, icon)
         Widgets.updateAll(ctx)
+        Notify.refreshCurrent(ctx)
     }
 
     private fun dailyAlarm(ctx: Context, minutes: Int) {
@@ -108,6 +223,16 @@ object Background {
 
     const val ACTION_DAILY = "com.jlees.miweather.DAILY"
 
+    /** Each rain once: none starting within 90 minutes of one told already (rainToldNear). */
+    @Synchronized
+    private fun onceRain(ctx: Context, id: String, starts: Long): Boolean {
+        val store = WeatherData.get(ctx).store
+        val sent = store.list("alerted", String.serializer())
+        if (rainToldNear(sent, id, starts)) return false
+        store.putList("alerted", String.serializer(), markSent(sent, "rain:$id:$starts") ?: return false)
+        return true
+    }
+
     /** Each alert once: the ones already announced (newest 300 kept). */
     @Synchronized
     private fun once(ctx: Context, key: String): Boolean {
@@ -121,10 +246,11 @@ object Background {
 /** The background check: it does its work on another thread and returns at once (or Android calls the app stuck). */
 class CheckJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
-        Thread { runCatching { Background.check(applicationContext) }; jobFinished(params, false) }.start()
+        Thread { runCatching { Background.check(applicationContext, params.extras.getBoolean(Background.MANUAL)) }; jobFinished(params, false) }.start()
         return true
     }
-    override fun onStopJob(params: JobParameters) = true
+    // (stopped by Android: not run again on top, its thread still finishing this one)
+    override fun onStopJob(params: JobParameters) = false
 }
 
 /** The daily forecast's alarm: posts it, and sets tomorrow's. Saved data is read on a thread of its own. */
@@ -133,20 +259,30 @@ class AlarmReceiver : BroadcastReceiver() {
         if (intent.action != Background.ACTION_DAILY) return
         val app = ctx.applicationContext
         val done = goAsync()
+        // (let go after 50 seconds at most, the work going on regardless: Android calls a receiver past about a minute stuck
+        // and ends the app; a location fix, the geocoder and three sources on a stalled network could take longer)
+        val finished = java.util.concurrent.atomic.AtomicBoolean()
+        fun finish() { if (finished.compareAndSet(false, true)) done.finish() }
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(::finish, 50_000)
         Thread {
-            runCatching {
-                Background.daily(app)
-                WeatherData.get(app).let { Background.schedule(app, it.settings, it.places.places) }
-            }
-            done.finish()
+            // tomorrow's alarm first, whatever happens to today's notification: the fetch can be slow on a bad network,
+            // and Android ends a receiver that runs past about a minute (set after, the Daily Forecast would stop for good)
+            runCatching { WeatherData.get(app).let { Background.schedule(app, it.settings, it.places.places) } }
+            runCatching { Background.daily(app) }
+            finish()
         }.start()
     }
 }
 
-/** After a restart: the check and the alarm again (jobs are persisted, alarms aren't). */
+/**
+ * After a restart: the check and the alarm again (jobs are persisted, alarms aren't). When exact alarms are allowed
+ * (Android 12+): the Daily Forecast's alarm set again on the minute (taken away, Android stops the app and its alarms;
+ * the app sets it again when it next opens). And after the time zone or the clock changes: the alarm is kept as a time
+ * of day, so it's set again for the morning where the phone now is.
+ */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (intent.action !in setOf(Intent.ACTION_BOOT_COMPLETED, AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED)) return
         val app = ctx.applicationContext
         val done = goAsync()
         Thread { runCatching { WeatherData.get(app).let { Background.schedule(app, it.settings, it.places.places) } }; done.finish() }.start()

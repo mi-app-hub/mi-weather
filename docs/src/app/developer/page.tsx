@@ -17,14 +17,15 @@ const PROJECT_STRUCTURE = `
 │       │   ├── WeatherViewModel.kt    # UI state (the place showing, sheets, pages, search), refresh, places
 │       │   ├── weather/               # Models, sources and their parsers (pure), rules (pure), times, stores
 │       │   ├── home/                  # Today: the pager of places, the hero, hours, days, tiles; the main bar
-│       │   ├── pages/                 # Places, adding one, hour by hour, a day, each metric, air, alerts, history
-│       │   ├── radar/                 # The radar: a small Canvas tile map, no map library
+│       │   ├── pages/                 # Places, adding one, hour by hour, a day, each metric, air, alerts
+│       │   ├── radar/                 # The radar: its own offline map (Natural Earth), NOAA or RainViewer
+│       │   │   └── smooth/            # Smooth, the overlay's engine: fields, motion, the morph (chip and processor)
 │       │   ├── location/              # My Location: one coarse fix, rounded; the permission ask
 │       │   ├── live/                  # Notifications, the background check, the morning alarm
 │       │   ├── widgets/               # The Today widget
 │       │   ├── onboarding/            # The gesture walkthrough
 │       │   ├── update/                # GitHub release checks and installs, What's New
-│       │   ├── data/ logic/           # Settings, JSON storage, backups; accent colours
+│       │   ├── data/ logic/           # Settings, JSON storage, backups; accent colours, feedback links
 │       │   └── ui/                    # App shell, theme, sheets, dialogs; settings/ (one file per section)
 │       └── res/                       # Google Sans Flex, Material Symbols, launcher icon, widget layout
 ├── docs/                      # This website (Next.js; colours from scripts/theme.mjs)
@@ -102,7 +103,7 @@ export default function DeveloperDocs() {
                           />
                           <TechCard 
                             title="Data & Storage" 
-                            items={["Open-Meteo (forecast, air, geocoding, archive; keyless)", "NWS alerts, RainViewer radar, Esri map tiles", "kotlinx.serialization (JSON, everything stored metric)", "One-file backups (.miweatherdata)"]} 
+                            items={["Open-Meteo (forecast, air, geocoding; keyless)", "MET Norway and NWS forecasts (blended in), NWS alerts", "NOAA radar via the Iowa Environmental Mesonet, or RainViewer; Natural Earth map (on the phone)", "kotlinx.serialization (JSON, everything stored metric)", "One-file backups (.miweatherdata)"]} 
                             color="pink"
                           />
                           <TechCard 
@@ -170,7 +171,7 @@ export default function DeveloperDocs() {
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div className="p-6 rounded-2xl bg-surface-container-high border border-outline-variant">
                       <h4 className="font-bold text-sm mb-2">State Management</h4>
-                      <p className="text-xs text-on-surface-variant leading-relaxed">PlaceStore owns your places; ForecastStore what was last fetched for each (forecast, air quality, alerts, climate), shown at once at launch and then refreshed. WeatherViewModel holds the UI state and keeps the place on screen fresh, backing off when a source fails. Decisions (what a weather code means, units, the outlook line, what&apos;s due to fetch) are pure, unit-tested functions.</p>
+                      <p className="text-xs text-on-surface-variant leading-relaxed">PlaceStore owns your places; ForecastStore what was last fetched for each (forecast, air quality, alerts), shown at once at launch and then refreshed. WeatherViewModel holds the UI state and keeps the place on screen fresh, backing off when a source fails. Decisions (what a weather code means, units, the outlook line, what&apos;s due to fetch) are pure, unit-tested functions.</p>
                     </div>
                     <div className="p-6 rounded-2xl bg-surface-container-high border border-outline-variant sm:col-span-2">
                       <h4 className="font-bold text-sm mb-2">Everything Inside the App</h4>

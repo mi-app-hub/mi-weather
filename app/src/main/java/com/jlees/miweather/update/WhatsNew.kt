@@ -86,6 +86,7 @@ private fun clean(s: String) = LINK.replace(s.trim()) { it.groupValues[1] }
 
 /** Asks GitHub for the release tagged "v[version]": its notes, null when there's no such release (or no notes). */
 internal suspend fun fetchReleaseNotes(version: String): ReleaseNotes? = withContext(Dispatchers.IO) {
+    com.jlees.miweather.weather.ApiUses.record("api.github.com") // (Settings › Usage)
     val conn = (URL("https://api.github.com/repos/$REPO/releases/tags/v$version").openConnection() as HttpURLConnection).apply {
         connectTimeout = 10_000; readTimeout = 10_000
         setRequestProperty("Accept", "application/vnd.github+json")
@@ -100,6 +101,9 @@ internal suspend fun fetchReleaseNotes(version: String): ReleaseNotes? = withCon
 class WhatsNew(private val vm: WeatherViewModel) {
     var notes by mutableStateOf<ReleaseNotes?>(null)
         private set
+    /** Its notes being fetched at launch: the update offer waits for them (it opened, then the notes over it). */
+    var loading by mutableStateOf(false)
+        private set
 
     fun checkAtLaunch() {
         val current = BuildConfig.VERSION_CODE
@@ -108,7 +112,8 @@ class WhatsNew(private val vm: WeatherViewModel) {
             WhatsNewStep.RECORD -> record(current)
             WhatsNewStep.SHOW -> vm.viewModelScope.launch {
                 // offline: try again next launch; no release for this version: nothing to show, ever
-                val result = runCatching { fetchReleaseNotes(BuildConfig.VERSION_NAME.removeSuffix("-dev")) }
+                loading = true
+                val result = try { runCatching { fetchReleaseNotes(BuildConfig.VERSION_NAME.removeSuffix("-dev")) } } finally { loading = false }
                 if (result.isFailure) return@launch
                 val found = result.getOrNull()
                 if (found == null || found.blocks.isEmpty()) record(current) else notes = found

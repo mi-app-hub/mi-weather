@@ -20,7 +20,7 @@ class MainActivity : ComponentActivity() {
         Notify.channels(this)
         vm.start()
         if (savedInstanceState == null) handle(intent)
-        addPlaceShortcut()
+        com.jlees.miweather.ui.common.AnimationScale.refresh(this) // (read before the first frame, not while composing it)
         setContent { if (vm.ready) App(vm, this) }
     }
 
@@ -43,21 +43,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** "Add Place" on the app icon (long-press it), opening what the + opens. */
-    private fun addPlaceShortcut() {
-        val sm = getSystemService(android.content.pm.ShortcutManager::class.java) ?: return
-        if (sm.dynamicShortcuts.any { it.id == "add_place" }) return
-        sm.dynamicShortcuts = listOf(
-            android.content.pm.ShortcutInfo.Builder(this, "add_place").setShortLabel("Add Place")
-                .setIcon(android.graphics.drawable.Icon.createWithResource(this, R.drawable.shortcut_add))
-                .setIntent(Intent(ADD_PLACE, null, this, MainActivity::class.java)).build(),
-        )
-    }
+    override fun onStart() { super.onStart(); started = true; vm.visible = true; com.jlees.miweather.radar.smooth.Blobs.background = false }
 
-    override fun onStart() { super.onStart(); vm.visible = true }
-    override fun onStop() { vm.visible = false; vm.saveNow(); super.onStop() }
+    // gone to the background: the radar's memory let go (what's on the phone stays, and refills it)
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) com.jlees.miweather.radar.trimRadarMemory()
+    }
+    override fun onResume() { super.onResume(); com.jlees.miweather.ui.common.AnimationScale.refresh(this) }
+    override fun onStop() { started = false; vm.visible = false; vm.saveNow(); super.onStop() }
 
     companion object {
+        /** Whether the app's on screen: the background check, in a process with no screen, lets the radar's memory go after it. */
+        @Volatile var started = false
         const val OPEN_PLACE = "com.jlees.miweather.OPEN_PLACE"
         const val ADD_PLACE = "com.jlees.miweather.ADD_PLACE"
     }

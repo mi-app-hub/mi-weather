@@ -39,21 +39,22 @@ fun SettingsView(vm: WeatherViewModel) {
     val list = rememberLazyListState()
     LaunchedEffect(search) { list.scrollToItem(0) }
 
-    val groups = listOf(unitsSection(vm), alertsSection(vm), lookAndFeelSection(vm), gesturesSection(vm), backupSection(vm), aboutSection(vm))
+    val groups = listOf(unitsSection(vm), forecastSection(vm), alertsSection(vm), lookAndFeelSection(vm), homeSection(vm), radarSection(vm), gesturesSection(vm), backupSection(vm), usageSection(vm), aboutSection(vm)) + if (BuildConfig.DEBUG) listOf(developerSection(vm)) else emptyList()
     // the main page's headings, each over its own block of sections (by id): a new section is added to one here. The
     // family's order (mi-brand §4a): the app's own heading first, then Appearance, Navigation, Saved, General
     val headings = listOf(
-        "Weather" to listOf("units", "alerts"),
-        "Appearance" to listOf("look"),
+        "Weather" to listOf("units", "forecast", "alerts"),
+        "Appearance" to listOf("look", "home", "radar"),
         "Navigation" to listOf("gestures"),
-        "General" to listOf("data", "about"),
+        "General" to listOf("data", "usage", "about") + if (BuildConfig.DEBUG) listOf("developer") else emptyList(),
     ).map { (title, ids) -> title to ids.mapNotNull { id -> groups.firstOrNull { it.id == id } } }.filter { it.second.isNotEmpty() }
 
     val q = search.trim().lowercase()
     val visible = if (q.isEmpty()) emptyList() else groups.mapNotNull { g ->
         val placed = placeRows(g.rows).filter { !it.row.header }
-        val hits = if (g.title.lowercase().contains(q)) placed
-            else placed.filter { it.row.label.lowercase().contains(q) || it.row.keywords.contains(q) || it.heading?.lowercase()?.contains(q) == true }
+        // (every word, in any order, across the section's title, the row's label and keywords and its heading: "daily
+        // time" and "radar colors" found nothing when the whole phrase had to appear in one of them)
+        val hits = placed.filter { searchMatches(q, "${g.title} ${it.row.label} ${it.row.keywords} ${it.heading.orEmpty()}") }
         hits.takeIf { it.isNotEmpty() }?.let { g to it }
     }
     var openId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -123,14 +124,16 @@ fun SettingsView(vm: WeatherViewModel) {
     // swiping the search Pill right inside a section goes up a level, following the finger
     val back = remember { androidx.compose.animation.core.Animatable(0f) }
     var backing by remember { mutableStateOf(false) }
-    var instant by remember { mutableStateOf(false) }
+    // the section just swiped away: the list takes over with no animation and it's hidden as it goes (AnimatedContent asks
+    // for its transition more than once: a one-time flag gave the later asks the slide); cleared once the change settles
+    var swipedAway by remember { mutableStateOf<String?>(null) }
     val sheetBack = LocalSheetBack.current
     DisposableEffect(openId) {
         sheetBack?.inner = if (openId == null) null else BackSwipe(
             drag = { p -> backing = true; scope.launch { back.snapTo(p) } },
             release = { up, speed ->
                 scope.launch {
-                    if (up) { back.animateTo(1f, Motion.switcher, initialVelocity = speed); instant = true; openId = null }
+                    if (up) { back.animateTo(1f, Motion.switcher, initialVelocity = speed); swipedAway = openId; openId = null; backing = false }
                     else back.animateTo(0f, tween(200))
                     backing = false; back.snapTo(0f)
                 }
@@ -140,18 +143,23 @@ fun SettingsView(vm: WeatherViewModel) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        if (backing) Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().graphicsLayer { translationX = -size.width * 0.25f * (1f - back.value) }) { Page(null) }
-            Box(Modifier.fillMaxSize().graphicsLayer { translationX = size.width * back.value; shadowElevation = 8.dp.toPx() }.background(sheetBg)) { Page(openId) }
-        } else AnimatedContent(
-            openId, Modifier.fillMaxSize(), label = "settings page",
+        // (the section always composed in the one place below, the swipe back only sliding it: swapped into another layout
+        // as the swipe began, it was built again, its scroll lost)
+        if (backing) Box(Modifier.fillMaxSize().graphicsLayer { translationX = -size.width * 0.25f * (1f - back.value) }) { Page(null) }
+        val pageTransition = androidx.compose.animation.core.updateTransition(openId, label = "settings page")
+        val settled = pageTransition.currentState == pageTransition.targetState
+        LaunchedEffect(settled) { if (settled) swipedAway = null }
+        pageTransition.AnimatedContent(
+            Modifier.fillMaxSize()
+                .graphicsLayer { if (backing) { translationX = size.width * back.value; shadowElevation = 8.dp.toPx() } }
+                .then(if (backing) Modifier.background(sheetBg) else Modifier),
             transitionSpec = {
-                if (instant) { instant = false; return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None }
+                if (swipedAway != null && initialState == swipedAway) return@AnimatedContent EnterTransition.None togetherWith ExitTransition.None
                 val forward = targetState != null
                 (slideInHorizontally(tween(220)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(160))) togetherWith
                     (slideOutHorizontally(tween(220)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(120)))
             },
-        ) { Page(it) }
+        ) { id -> Box(Modifier.fillMaxSize().graphicsLayer { if (id != null && id == swipedAway) alpha = 0f }) { Page(id) } }
         SheetSearchPill(search, { vm.settingsSearch = it; if (it.isNotEmpty()) openId = null })
     }
 }

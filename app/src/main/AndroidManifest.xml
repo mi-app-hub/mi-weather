@@ -1,16 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <!-- Every connection mi. Weather makes (also in PRIVACY.md and Settings › About › Data Sources): Open-Meteo (forecast,
-         air quality and pollen, place search, historical archive), the US National Weather Service (alerts for US
-         places), RainViewer (radar frames and tiles), Esri (the radar's map tiles), and GitHub
-         (checking for a newer version). Each sends only a place's rounded coordinates or the name being searched.
+         best match; air quality and pollen, place search), MET Norway (forecast, for Blend and when Open-Meteo can't be
+         had), the US National Weather Service (alerts and the hourly forecast, US places; the country's storm warnings for the radar's map), the Iowa Environmental Mesonet (the radar by default: NOAA NEXRAD and HRRR
+         tiles, lower 48 states), RainViewer (radar frames, tiles and its coverage map, only with Settings › Radar › Source › RainViewer), NOAA GFS on Amazon's open data (the radar's forecast maps: the world's wind, temperature and pressure, the same files for everyone), and GitHub (checking for a newer version, and the detailed offline map when it's downloaded). Each sends only a place's rounded coordinates, the map's area or the name being searched (with the phone's language, for place names in it).
          No accounts, no tracking. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- in-app updates: hand the downloaded release APK to the system installer -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- My Location: one coarse fix when it's added or refreshed, asked for the first time it's used -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
-    <!-- severe weather alerts and the daily forecast, asked for the first time one is switched on (Android 13+) -->
+    <!-- only with Settings › Notifications › Update My Location on (switched on with any notification), asked for then:
+         My Location, which every notification is about, follows you while the app is closed (coarse) -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <!-- mi. Weather's notifications (Settings › Notifications), asked for the first time one is switched on (Android 13+) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- the Daily Forecast at the minute you chose, where Android allows it (else up to an hour late) -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
@@ -33,29 +36,81 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@style/Theme.Mi">
+        <!-- ML Kit (Gemini Nano, for Settings › Forecast › Summary) set itself up at every launch, before the first screen
+             (seconds on a slow phone, for a setting most never turn on): it's set up the first time a summary is asked
+             for instead (WeatherNano) -->
+        <provider android:name="com.google.mlkit.common.internal.MlKitInitProvider" android:authorities="${applicationId}.mlkitinitprovider" tools:node="remove" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
-            android:theme="@style/Theme.Mi.Splash">
+            android:theme="@style/Theme.Mi.Splash" />
+        <!-- the launcher's way in: hands straight on to MainActivity in mi. Weather's own task (AppIcon.kt). In a task of
+             its own, gone at once, so switching the app icon (which removes the task its alias opened) closes nothing.
+             Never drawn (NoDisplay): with a visible theme Android shows its task, then animates across to MainActivity's,
+             and the app seems to open twice (mi. Notes 1.1.1's fix). The splash is MainActivity's -->
+        <activity
+            android:name=".LaunchActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.NoDisplay" />
+        <!-- mi. Weather on the home screen: one entry per app icon look, the one picked turned on (Look & Feel › App Icon,
+             AppIcon.kt); both open LaunchActivity -->
+        <activity-alias
+            android:name=".AppIconDark"
+            android:targetActivity=".LaunchActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+        <activity-alias
+            android:name=".AppIconLight"
+            android:targetActivity=".LaunchActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@mipmap/ic_launcher_light"
+            android:roundIcon="@mipmap/ic_launcher_light">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <service android:name=".live.CheckJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".live.AlarmReceiver" android:exported="false" />
         <receiver android:name=".live.BootReceiver" android:exported="false">
-            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <!-- exact alarms allowed: the Daily Forecast's alarm set again on the minute -->
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+                <!-- a new time zone or clock: the alarm set again for the morning where the phone now is -->
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
         </receiver>
 
         <receiver android:name=".widgets.TodayWidget" android:exported="false" android:label="Today">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today" />
+        </receiver>
+        <receiver android:name=".widgets.SmallWidget" android:exported="false" android:label="Now">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_small" />
+        </receiver>
+        <receiver android:name=".widgets.HoursWidget" android:exported="false" android:label="Next Hours">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_hours" />
         </receiver>
 
         <provider

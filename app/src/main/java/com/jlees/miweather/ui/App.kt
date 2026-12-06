@@ -2,6 +2,9 @@
 // menus, dialogs and notices.
 package com.jlees.miweather.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
@@ -39,6 +42,9 @@ fun App(vm: WeatherViewModel, activity: Activity) = MiTheme(vm.settings, activit
     val s = vm.settings
     val ui = LocalUi.current
     val scope = rememberCoroutineScope()
+    // the home-screen icon follows Look & Feel › App Icon (App only shows once the settings have loaded, so a restored
+    // backup's pick applies too); off the main thread, as it asks the package manager
+    LaunchedEffect(s.appIcon) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.jlees.miweather.applyAppIcon(activity.applicationContext, s.appIcon) } }
     val density = LocalDensity.current
     val d = density.density
     val imeInsets = WindowInsets.ime
@@ -73,7 +79,8 @@ fun App(vm: WeatherViewModel, activity: Activity) = MiTheme(vm.settings, activit
         }
     }
     fun closeSheet(speed: Float? = null) = scope.launch {
-        if (speed == null) sheetX.animateTo(side, Motion.exit(200)) else sheetX.animateTo(side, Motion.switcher, initialVelocity = side * speed)
+        // (never with a speed back the way it came, whoever closes it: it wobbled as it turned)
+        if (speed == null) sheetX.animateTo(side, Motion.exit(200)) else sheetX.animateTo(side, Motion.switcher, initialVelocity = side * speed.coerceAtLeast(0f))
         vm.sheet = Sheet.NONE; sheetShown = Sheet.NONE; vm.settingsSearch = ""; vm.sheetClosed()
     }
     // closed from inside (Back on the first page, a place opened from the list): it slides away as Back would
@@ -87,7 +94,11 @@ fun App(vm: WeatherViewModel, activity: Activity) = MiTheme(vm.settings, activit
         }
         scope.launch { sheetX.snapTo(side * (1f - p)) }
     }
-    val releaseSheet: (Boolean) -> Unit = { open -> if (open) scope.launch { sheetX.animateTo(0f, Motion.switcher) } else closeSheet(0f) }
+    // ([speed]: toward open, in sheets a second: a fling keeps its speed as the sheet settles, mi-brand §4)
+    val releaseSheet: (Boolean, Float) -> Unit = { open, speed ->
+        if (open) scope.launch { sheetX.animateTo(0f, Motion.switcher, initialVelocity = -side * speed.coerceAtLeast(0f)) }
+        else closeSheet((-speed).coerceAtLeast(0f))
+    }
 
     // My Location's permission ask: made here, where it outlives any menu that opens it (see LocalLocationAsk)
     val askLocation = com.jlees.miweather.location.rememberLocationAsk(vm)
@@ -97,9 +108,21 @@ fun App(vm: WeatherViewModel, activity: Activity) = MiTheme(vm.settings, activit
 
     CompositionLocalProvider(com.jlees.miweather.location.LocalLocationAsk provides askLocation) { Box(Modifier.fillMaxSize()) {
         Box(Modifier.size(1.dp).focusable()) // focus sink: keeps Compose from handing focus to a search field
-        CompositionLocalProvider(LocalPan provides s.pans(PanArea.WEATHER)) { HomeScreen(vm, statusDp, navDp, imeDp, dragSheet, releaseSheet) }
+        // what's covered is hidden from TalkBack: under a sheet, a dialog, What's New or the walkthrough, its swipes no
+        // longer walk into the home page
+        val overlay = vm.ask != null || vm.whatsNew.notes != null || !s.walkthroughSeen
+        val covered = sheetShown != Sheet.NONE || overlay
+        // (wholly behind a sheet that's come to rest: its sky and temperature stop moving, unseen; they go on as it's pulled away)
+        val homeCovered by remember { derivedStateOf { sheetShown != Sheet.NONE && sheetX.value == 0f } }
+        Box(if (covered) Modifier.clearAndSetSemantics {} else Modifier) {
+            CompositionLocalProvider(LocalPan provides s.pans(PanArea.WEATHER), com.jlees.miweather.home.LocalHomeCovered provides homeCovered) { HomeScreen(vm, statusDp, navDp, imeDp, dragSheet, releaseSheet) }
+        }
 
-        if (sheetShown != Sheet.NONE) Box(Modifier.fillMaxSize().zIndex(160f)) { CompositionLocalProvider(LocalPan provides s.pans(PanArea.SETTINGS)) {
+        if (sheetShown != Sheet.NONE) Box(Modifier.fillMaxSize().zIndex(160f).then(
+            // (a pane, announced by its title; hidden in turn under a dialog)
+            if (overlay) Modifier.clearAndSetSemantics {}
+            else Modifier.semantics { paneTitle = if (sheetShown == Sheet.SETTINGS) "Settings" else vm.pages.lastOrNull()?.let { pageTitle(vm, it) } ?: "" },
+        )) { CompositionLocalProvider(LocalPan provides s.pans(PanArea.SETTINGS)) {
             OverlaySheet(
                 sheetX, statusDp, imeDp, { closeSheet() },
                 // swiping its search Pill pushes it back out the way it came, with the finger
@@ -130,11 +153,12 @@ fun App(vm: WeatherViewModel, activity: Activity) = MiTheme(vm.settings, activit
         } }
 
         // pop-ups and notices pan as Settings does (the place they belong to is wherever they opened)
-        CompositionLocalProvider(LocalPan provides s.pans(PanArea.SETTINGS)) {
+        // (under the walkthrough, hidden from TalkBack too: an update's ask could come up beneath it)
+        CompositionLocalProvider(LocalPan provides s.pans(PanArea.SETTINGS)) { Box(Modifier.fillMaxSize().zIndex(400f).then(if (!s.walkthroughSeen) Modifier.clearAndSetSemantics {} else Modifier)) {
             Dialogs(vm)
             com.jlees.miweather.update.WhatsNewDialog(vm)
             UndoBar(Notices.current, onTimeout = { Notices.current = null }, Modifier.align(Alignment.BottomCenter).zIndex(400f).padding(bottom = (maxOf(navDp, 0f) + 92).dp).imePadding())
-        }
+        } }
         Walkthrough(vm)
     } }
 }

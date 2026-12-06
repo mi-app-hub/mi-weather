@@ -1,0 +1,27 @@
+[
+ {
+  "dir": "new-york",
+  "lat": 40.71,
+  "lon": -74.01
+ },
+ {
+  "dir": "los-angeles",
+  "lat": 34.05,
+  "lon": -118.24
+ },
+ {
+  "dir": "miami",
+  "lat": 25.76,
+  "lon": -80.19
+ },
+ {
+  "dir": "denver",
+  "lat": 39.74,
+  "lon": -104.99
+ },
+ {
+  "dir": "kansas-city",
+  "lat": 39.1,
+  "lon": -94.58
+ }
+]

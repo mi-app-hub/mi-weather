@@ -18,8 +18,8 @@ android {
         applicationId = "com.jlees.miweather"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 100
+        versionName = "1.0.0"
     }
 
     signingConfigs {
@@ -38,9 +38,12 @@ android {
             versionNameSuffix = "-dev"
         }
         release {
+            // 64-bit phones only, as mi. Notes and mi. Browser: the graphics library brings native code per CPU type, and
+            // 32-bit phones are old budget models; x86 is emulators
+            ndk { abiFilters += listOf("arm64-v8a") }
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
     }
@@ -56,7 +59,8 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             // Robolectric reaches into the JDK's internals, which newer JDKs close off unless asked
-            all { it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED") }
+            // (and in English, US: numbers and times are formatted in the default locale, so the tests mustn't depend on the machine's)
+            all { it.jvmArgs("--add-exports=java.base/jdk.internal.access=ALL-UNNAMED", "--add-opens=java.base/java.io=ALL-UNNAMED", "-Duser.language=en", "-Duser.country=US") }
         }
     }
 }
@@ -74,6 +78,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.0")
     implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+    // Settings › Forecast › Summary: Gemini Nano on the phone (Android's AICore), as mi. Budget uses it
+    implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
     // finds leaked screens and views while developing; debug builds only, nothing of it reaches a release
     debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
     testImplementation("junit:junit:4.13.2")

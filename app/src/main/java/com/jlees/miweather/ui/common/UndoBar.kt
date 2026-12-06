@@ -11,9 +11,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,26 +55,38 @@ object Notices {
 @Composable
 fun UndoBar(undo: Undo?, onTimeout: () -> Unit, modifier: Modifier = Modifier, showMs: Long = 4000) {
     val ui = LocalUi.current
-    LaunchedEffect(undo) { if (undo != null) { delay(undo.ms ?: showMs); onTimeout() } }
+    val a11y = androidx.compose.ui.platform.LocalContext.current.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+    // shown as long as the phone's accessibility settings ask for (longer with "Time to take action" set)
+    LaunchedEffect(undo) {
+        if (undo == null) return@LaunchedEffect
+        val ms = (undo.ms ?: showMs).toInt()
+        delay(if (android.os.Build.VERSION.SDK_INT >= 29 && a11y != null) {
+            val flags = android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT or (if (undo.action != null) android.view.accessibility.AccessibilityManager.FLAG_CONTENT_CONTROLS else 0)
+            a11y.getRecommendedTimeoutMillis(ms, flags).toLong()
+        } else ms.toLong())
+        onTimeout()
+    }
     // what it says stays while it shrinks away (by then [undo] is already null)
     var shown by remember { mutableStateOf(undo) }
     if (undo != null) shown = undo
-    Box(modifier.fillMaxWidth().height(56.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
         // it grows sideways out of its middle, and shrinks back into it as it goes (quicker); clipped to the pill's shape
         // all the while, so its round ends stay round
         AnimatedVisibility(
-            undo != null, Modifier.clip(CircleShape),
+            undo != null, Modifier.clip(RoundedCornerShape(28.dp)),
             enter = expandHorizontally(Motion.enter(280), expandFrom = Alignment.CenterHorizontally) + fadeIn(Motion.enter(150)),
             exit = shrinkHorizontally(Motion.exit(160), shrinkTowards = Alignment.CenterHorizontally) + fadeOut(Motion.exit(160)),
         ) {
-            Surface(Modifier.widthIn(max = 520.dp), shape = CircleShape, color = ui.cs.inverseSurface) {
+            // (read out as it appears: TalkBack users hear "Removed … · Undo" and what failed)
+            Surface(Modifier.widthIn(max = 520.dp).semantics { liveRegion = LiveRegionMode.Polite }, shape = RoundedCornerShape(28.dp), color = ui.cs.inverseSurface) {
                 Row(Modifier.heightIn(min = 48.dp).padding(start = 20.dp, end = if (shown?.action == null) 20.dp else 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (shown?.ok == true) {
                         val pop = remember(shown) { androidx.compose.animation.core.Animatable(0f) }
                         LaunchedEffect(shown) { pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 500f)) }
                         Sym("check", 18f, ui.cs.inversePrimary, Modifier.padding(end = 8.dp).graphicsLayer { scaleX = pop.value; scaleY = pop.value })
                     }
-                    Txt(shown?.message.orEmpty(), 14f, ui.cs.inverseOnSurface, ui.semibold, Modifier.weight(1f, fill = false), maxLines = 1)
+                    // (up to three lines: the app's longer notices ended in "…")
+                    Txt(shown?.message.orEmpty(), 14f, ui.cs.inverseOnSurface, ui.semibold, Modifier.weight(1f, fill = false).padding(vertical = 12.dp), maxLines = 3, pan = false)
                     shown?.action?.let { action -> TextButton(onClick = { undo?.undo?.invoke(); onTimeout() }) { Txt(action, 14f, ui.cs.inversePrimary, ui.bold) } }
                 }
             }

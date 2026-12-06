@@ -13,9 +13,38 @@ import java.util.Locale
 
 private fun at(sec: Long, zone: ZoneId) = Instant.ofEpochSecond(sec).atZone(zone)
 
+private fun clockPattern(h24: Boolean) = DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm a", Locale.getDefault())
+
 /** "3:45 PM" / "15:45". */
-fun clock(sec: Long, zone: ZoneId, h24: Boolean): String =
-    at(sec, zone).format(DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm a", Locale.getDefault()))
+fun clock(sec: Long, zone: ZoneId, h24: Boolean): String = at(sec, zone).format(clockPattern(h24))
+
+/**
+ * A time of day [minutes] past midnight, as [clock] writes it: "2:30 AM" every day (made into a moment today, it read
+ * "3:30 AM" on the day the clocks went forward over it).
+ */
+fun timeOfDay(minutes: Int, h24: Boolean): String = java.time.LocalTime.of(minutes / 60 % 24, minutes % 60).format(clockPattern(h24))
+
+/** A moment: "3:45 PM" today, else with its day ("Tomorrow, 3:45 PM", "Dec 2, 3:45 PM"): when it was updated, the hour picked on a graph. */
+fun momentLabel(sec: Long, nowSec: Long, zone: ZoneId, h24: Boolean): String {
+    val date = dateAt(sec, zone); val today = dateAt(nowSec, zone)
+    return if (date == today) clock(sec, zone, h24) else "${dayLabel(date, today)}, ${clock(sec, zone, h24)}"
+}
+
+/**
+ * A stretch of time, [start] to [end] (unix seconds), short: "4–7 PM", "11 AM–2 PM", "16–19"; with its day when it isn't
+ * today ([nowSec]): "Tomorrow 7–9 AM".
+ */
+fun spanLabel(start: Long, end: Long, nowSec: Long, zone: ZoneId, h24: Boolean): String {
+    val a = at(start, zone); val b = at(end, zone)
+    val hours = if (h24) "${a.format(DateTimeFormatter.ofPattern("HH", Locale.getDefault()))}–${b.format(DateTimeFormatter.ofPattern("HH", Locale.getDefault()))}"
+    else {
+        val sameHalf = (a.hour < 12) == (b.hour < 12) && b.hour != 0
+        if (sameHalf) "${a.format(DateTimeFormatter.ofPattern("h", Locale.getDefault()))}–${b.format(DateTimeFormatter.ofPattern("h a", Locale.getDefault()))}"
+        else "${a.format(DateTimeFormatter.ofPattern("h a", Locale.getDefault()))}–${b.format(DateTimeFormatter.ofPattern("h a", Locale.getDefault()))}"
+    }
+    val today = dateAt(nowSec, zone)
+    return if (a.toLocalDate() == today) hours else "${dayLabel(a.toLocalDate(), today)} $hours"
+}
 
 /** An hour's label in a strip: "3 PM" / "15". */
 fun hourLabel(sec: Long, zone: ZoneId, h24: Boolean): String =

@@ -55,10 +55,12 @@ fun SwipeActionRow(
     askDelete: ((answer: (Boolean) -> Unit) -> Unit)? = null,
     /** The right swipe's icon and screen-reader name (mi. Weather: pin). */
     editIcon: String = "edit", editLabel: String = "Edit",
+    /** The left swipe's screen-reader name, in the app's own word for it (mi. Weather's places: Remove). */
+    deleteLabel: String = "Delete",
     content: @Composable () -> Unit,
 ) {
     val ui = LocalUi.current
-    val corner = ui.radius.dp // the Library rows' shape (libraryRowShape); a table row's red is rounded the same
+    val corner = ui.radius.dp // the list rows' shape (libraryRowShape); a table row's red is rounded the same
     var tx by remember { mutableFloatStateOf(0f) }
     var deleting by remember { mutableStateOf(false) }
     val haptics = LocalHaptics.current
@@ -93,7 +95,7 @@ fun SwipeActionRow(
                 // screen readers can't swipe: the same actions, as accessibility actions on the row
                 Modifier.semantics {
                     customActions = listOfNotNull(
-                        CustomAccessibilityAction("Delete") { onDelete(); true },
+                        CustomAccessibilityAction(deleteLabel) { onDelete(); true },
                         onEdit?.let { edit -> CustomAccessibilityAction(editLabel) { edit(); true } },
                     )
                 }.offset { IntOffset(tx.roundToInt(), 0) }.draggable(
@@ -108,16 +110,17 @@ fun SwipeActionRow(
                     onDragStopped = { v ->
                         armed = false
                         when {
-                            askDelete != null && (tx < -wPx * 0.25f || (v < -1200f && tx < -wPx * 0.08f)) -> {
+                            askDelete != null && swipeFinishes(-tx / wPx, 0.25f, -v, 1200f, 0.08f) -> {
                                 deleting = true // held, and not draggable, while you're asked
                                 askDelete { yes -> if (!yes) { deleting = false; springBack(0f) } }
                             }
-                            tx < -wPx * 0.25f || (v < -1200f && tx < -wPx * 0.08f) -> {
+                            // (a flick back keeps the row, however far it had gone)
+                            swipeFinishes(-tx / wPx, 0.25f, -v, 1200f, 0.08f) -> {
                                 deleting = true
                                 animate(tx, -wPx, animationSpec = Motion.exit(200)) { value, _ -> tx = value }
                                 onDelete()
                             }
-                            onEdit != null && (tx > wPx * 0.25f || (v > 1200f && tx > wPx * 0.08f)) -> {
+                            onEdit != null && swipeFinishes(tx / wPx, 0.25f, v, 1200f, 0.08f) -> {
                                 onEdit()
                                 springBack(v)
                             }

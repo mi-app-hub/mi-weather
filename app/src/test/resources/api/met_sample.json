@@ -1,0 +1,14 @@
+{"type":"Feature","geometry":{"type":"Point","coordinates":[10.75,59.91,10]},
+ "properties":{"meta":{"updated_at":"2026-12-02T12:00:00Z","units":{"air_temperature":"celsius","wind_speed":"m/s","precipitation_amount":"mm"}},
+ "timeseries":[
+  {"time":"2026-12-02T12:00:00Z","data":{"instant":{"details":{"air_pressure_at_sea_level":1012.4,"air_temperature":4.0,"cloud_area_fraction":90.0,"dew_point_temperature":1.5,"relative_humidity":84.0,"ultraviolet_index_clear_sky":0.2,"wind_from_direction":200.0,"wind_speed":5.0,"wind_speed_of_gust":9.0}},
+   "next_1_hours":{"summary":{"symbol_code":"lightrain"},"details":{"precipitation_amount":0.4,"probability_of_precipitation":60.0}},
+   "next_6_hours":{"summary":{"symbol_code":"rain"},"details":{"air_temperature_max":5.0,"air_temperature_min":2.5,"precipitation_amount":3.0,"probability_of_precipitation":80.0}}}},
+  {"time":"2026-12-02T13:00:00Z","data":{"instant":{"details":{"air_pressure_at_sea_level":1012.0,"air_temperature":4.6,"cloud_area_fraction":95.0,"dew_point_temperature":1.9,"relative_humidity":86.0,"ultraviolet_index_clear_sky":0.1,"wind_from_direction":210.0,"wind_speed":5.5,"wind_speed_of_gust":10.0}},
+   "next_1_hours":{"summary":{"symbol_code":"rain"},"details":{"precipitation_amount":1.0,"probability_of_precipitation":70.0}},
+   "next_6_hours":{"summary":{"symbol_code":"rain"},"details":{"air_temperature_max":5.0,"air_temperature_min":2.5,"precipitation_amount":3.4,"probability_of_precipitation":80.0}}}},
+  {"time":"2026-12-02T18:00:00Z","data":{"instant":{"details":{"air_pressure_at_sea_level":1011.0,"air_temperature":3.0,"cloud_area_fraction":60.0,"dew_point_temperature":0.5,"relative_humidity":83.0,"ultraviolet_index_clear_sky":0.0,"wind_from_direction":250.0,"wind_speed":4.0,"wind_speed_of_gust":7.0}},
+   "next_6_hours":{"summary":{"symbol_code":"partlycloudy_night"},"details":{"air_temperature_max":3.0,"air_temperature_min":-1.0,"precipitation_amount":0.6,"probability_of_precipitation":20.0}}}},
+  {"time":"2026-12-03T00:00:00Z","data":{"instant":{"details":{"air_temperature":0.5,"relative_humidity":88.0,"wind_from_direction":260.0,"wind_speed":3.0}},
+   "next_6_hours":{"summary":{"symbol_code":"lightsnowshowers_night"},"details":{"air_temperature_max":0.5,"air_temperature_min":-2.0,"precipitation_amount":1.2}}}}
+ ]}}

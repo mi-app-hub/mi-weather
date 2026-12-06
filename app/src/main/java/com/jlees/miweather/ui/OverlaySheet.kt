@@ -1,4 +1,4 @@
-// The full-screen sheet that Library and Settings open in.
+// The full-screen sheet that the pages and Settings open in.
 package com.jlees.miweather.ui
 
 
@@ -21,7 +21,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 
 // ---------------------------------------------------------------- overlay sheet
 /**
- * Full-screen sheet (Library, Settings, History). It slides in from the side of the button that opened it, or up from
+ * Full-screen sheet (the pages, Settings). It slides in from the side of the button that opened it, or up from
  * the side ([slide]: its offset in sheet widths). No handle, no partial height.
  *
  * Swiping a view's search Pill goes back, following the finger: toward the side the sheet came from (right for

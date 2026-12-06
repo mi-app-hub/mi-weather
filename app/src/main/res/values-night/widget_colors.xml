@@ -3,6 +3,4 @@
     <color name="widget_surface">#FF211F26</color>
     <color name="widget_text">#FFE6E0E9</color>
     <color name="widget_subtext">#FFCAC4D0</color>
-    <color name="widget_accent">#FFA8DCFF</color>
-    <color name="widget_tile">#FFFFFFFF</color>
 </resources>

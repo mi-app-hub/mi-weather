@@ -1,4 +1,4 @@
-// Pieces the full-screen sheets (Settings, Recently Deleted) share: the search Pill at their bottom, its back swipe, empty states.
+// Pieces the full-screen sheets (Settings, the pages) share: the search Pill at their bottom, its back swipe, empty states.
 package com.jlees.miweather.ui.common
 
 import androidx.compose.ui.unit.Dp
@@ -85,6 +85,9 @@ fun BoxScope.SheetSearchPill(
     var upLevel by remember { mutableStateOf(false) } // it's [SheetBack.inner]: always a swipe right
     var decided by remember { mutableStateOf(false) } // this drag's direction has been checked
     val screenPx = with(LocalDensity.current) { androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx() }
+    // (a sub-level's page is the sheet's, at most COMFORTABLE_WIDTH: measured against the screen, it moved slower than the
+    // finger on a tablet or a phone on its side)
+    val pagePx = minOf(screenPx, with(LocalDensity.current) { COMFORTABLE_WIDTH.dp.toPx() })
     var progress by remember { mutableFloatStateOf(0f) }
     // the swipe below outlives this composition: it reads the sheet's current way back (it changes when the Gestures
     // setting moves the page while it's open), not the one it started with
@@ -126,18 +129,20 @@ fun BoxScope.SheetSearchPill(
                         if (upLevel && !decided) { decided = true; if (dx <= 0f || kotlin.math.abs(dy) > kotlin.math.abs(dx)) swipe = null }
                         val b = latestBack.value
                         val sign = if (b?.towardEnd == true) 1f else -1f
-                        val p = if (upLevel) (dx * density.density / screenPx).coerceIn(0f, 1f)
+                        val p = if (upLevel) (dx * density.density / pagePx).coerceIn(0f, 1f)
                         else if (b?.vertical == true) (dy * density.density / b.width()).coerceIn(0f, 1f)
                         else (dx * sign * density.density / (b?.width?.invoke() ?: screenPx)).coerceIn(0f, 1f)
-                        if ((p > 0.25f) != (progress > 0.25f)) haptics?.tick() // past here, letting go goes back
+                        if ((p >= SWIPE_OPEN_AT) != (progress >= SWIPE_OPEN_AT)) haptics?.tick() // past here, letting go goes back
                         progress = p; swipe?.drag?.invoke(p)
                     },
                     onRelease = { _, _, vx, vy ->
                         val b = latestBack.value
                         val toward = if (upLevel) vx else if (b?.vertical == true) vy else vx * (if (b?.towardEnd == true) 1f else -1f) // dp/ms
                         // the same speed in widths a second, as the drag measures its progress
-                        val speed = toward * 1000f * density.density / (if (upLevel) screenPx else (b?.width?.invoke() ?: screenPx))
-                        swipe?.release?.invoke(progress > 0.25f || (toward > 0.5f && progress > 0.02f), speed); swipe = null
+                        val speed = toward * 1000f * density.density / (if (upLevel) pagePx else (b?.width?.invoke() ?: screenPx))
+                        // (the home Pill's rule and thresholds; finishing, never with a speed back the other way)
+                        val finish = swipeFinishes(progress, SWIPE_OPEN_AT, toward * 1000f * density.density, SWIPE_FLICK_PX_PER_S)
+                        swipe?.release?.invoke(finish, if (finish) speed.coerceAtLeast(0f) else speed); swipe = null
                     },
                 )
                 .graphicsLayer {
@@ -178,16 +183,6 @@ fun EmptyState(icon: String, text: String, top: Dp = 50.dp) {
     Column(Modifier.fillMaxWidth().padding(top = top), horizontalAlignment = Alignment.CenterHorizontally) {
         Sym(icon, 50f, ui.cs.onSurfaceVariant)
         Txt(text, 16f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.padding(top = 10.dp))
-    }
-}
-
-/** A row in a [SheetSearchPill]'s ⋮ menu: an icon and a label. */
-@Composable
-fun SheetMenuItem(icon: String, label: String, onClick: () -> Unit) {
-    val ui = LocalUi.current
-    Row(Modifier.fillMaxWidth().touchable(onClick = onClick).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Sym(icon, 18f, ui.cs.onSurface, Modifier.padding(end = 10.dp))
-        Txt(label, 14f, ui.cs.onSurface, ui.semibold, Modifier.weight(1f))
     }
 }
 
