@@ -7,12 +7,13 @@
   "icon": "https://mi-app-hub.github.io/mi-weather/icon.png",
   "screenshots": [
     "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-1-home.png",
-    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-2-rain.png",
-    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-3-details.png",
-    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-4-alerts.png",
-    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-5-hourly-air.png",
-    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-6-settings.png"
+    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-2-radar.png",
+    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-3-rain.png",
+    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-4-details.png",
+    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-5-alerts.png",
+    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-6-hourly-air.png",
+    "https://mi-app-hub.github.io/mi-weather/promo/mi-weather-7-settings.png"
   ],
   "shortDescription": "A private weather app that explains every number, built around one Pill.",
-  "description": "mi. Weather shows you the weather where you are and never sends you anywhere else to find out more. The sky moves behind the forecast, every number opens a page that explains it, and when rain is near, the radar says when it gets to you. Everything happens from one bar at the bottom of the screen.\n\n• Hour by hour for two days and 16 days ahead, with temperature, rain, wind and UV charts.\n• A page for every number: feels like, wind, humidity, UV, rain, pressure, visibility, sun, moon, air quality and pollen, each with what it means.\n• Radar every 5 minutes for the lower 48 with forecast radar, or worldwide, over a map that works offline, with wind, temperature and pressure maps.\n• Rain to the minute from the radar, and a block saying when it starts, when it stops and how much.\n• US warnings and watches, each on its own page with the counties it covers, and severe weather notifications if you want them.\n• A living sky behind the forecast, and the temperature dressed for the weather.\n• Best Time: when in the next day to walk, run or ride.\n• Today, Now and Next Hours widgets, and morning forecast, rain, air quality, UV and pollen notices.\n• One-file backups you keep.\n• Material 3 Expressive design, coloured by the sky or your choice of accent, with a light or dark app icon.\n\nNo accounts, no tracking."
+  "description": "mi. Weather shows you the weather where you are and never sends you anywhere else to find out more. The sky moves behind the forecast, every number opens a page that explains it, and when rain is near, the radar says when it gets to you. Everything happens from one bar at the bottom of the screen.\n\n• Hour by hour for two days and 16 days ahead, with temperature, rain, wind and UV charts.\n• A page for every number: feels like, wind, humidity, UV, rain, pressure, visibility, sun, moon, air quality and pollen, each with what it means.\n• Radar drawn by its own engine: the rain as smooth shapes that flow from one frame to the next, never blocky squares, in the colours you choose. Every 5 minutes for the lower 48 with forecast radar, or worldwide, over a map that works offline, with wind, temperature and pressure maps.\n• Rain to the minute from the radar, and a block saying when it starts, when it stops and how much.\n• US warnings and watches, each on its own page with the counties it covers, and severe weather notifications if you want them.\n• A living sky behind the forecast, and the temperature dressed for the weather.\n• Best Time: when in the next day to walk, run or ride.\n• Today, Now and Next Hours widgets, and morning forecast, rain, air quality, UV and pollen notices.\n• One-file backups you keep.\n• Material 3 Expressive design, coloured by the sky or your choice of accent, with a light or dark app icon.\n\nNo accounts, no tracking."
 }
