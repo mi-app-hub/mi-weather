@@ -106,7 +106,10 @@ fun PagesView(vm: WeatherViewModel) {
                 ((slideInHorizontally(tween(220)) { if (forward) it / 3 else -it / 3 } + fadeIn(tween(160))) togetherWith
                     (slideOutHorizontally(tween(220)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(120)))).using(SizeTransform(clip = false))
             },
-        ) { (p, d) -> Box(Modifier.fillMaxSize().graphicsLayer { if (swipedAway == (p to d)) alpha = 0f }) { PageContent(vm, p) } }
+        ) { (p, d) -> Box(Modifier.fillMaxSize().graphicsLayer { if (swipedAway == (p to d)) alpha = 0f }) {
+            // (covered whole by the search's results: what moves on its own, an alert's scene, holds still)
+            androidx.compose.runtime.CompositionLocalProvider(LocalPagesCovered provides searchOver) { PageContent(vm, p) }
+        } }
         if (searchOver) Box(Modifier.fillMaxSize().background(sheetBg).blockTouches()) { PageList { searchResults(vm) } }
         // the radar keeps the whole screen for its map; its own controls sit above where the Pill would be
         if (page != Page.Radar || searchOver) SheetSearchPill(vm.query, { vm.search(it) }, placeholder = if (page == Page.Places) "Search places" else "Find a place to add")
@@ -236,3 +239,6 @@ fun NoForecast(vm: WeatherViewModel, id: String) = PageList {
     val p = vm.places[id]
     if (p != null && vm.offline(p)) item(key = "off") { Unreachable { vm.pullRefresh() } } else item(key = "sk") { SkeletonRows(4) }
 }
+
+/** The page showing is covered whole (the place search's results over it): anything moving on its own holds still. */
+val LocalPagesCovered = androidx.compose.runtime.compositionLocalOf { false }

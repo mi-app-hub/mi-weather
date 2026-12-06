@@ -11,7 +11,8 @@ import java.io.File
 /** The radar's offline world map (Basemap.kt): the one that comes with the app reads, and a broken file is refused. */
 @RunWith(RobolectricTestRunner::class)
 class BasemapTest {
-    private val medium = File("src/main/assets/basemap/medium.bin").readBytes()
+    // (through the app's own assets, as Robolectric serves them: a path from the working folder broke from an IDE's runner)
+    private val medium = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().assets.open("basemap/medium.bin").use { it.readBytes() }
 
     @Test fun theBuiltInMapReads() {
         val m = Basemaps.read(medium)
@@ -44,7 +45,12 @@ class BasemapTest {
     @Test fun anOlderDetailedMapIsntTakenForTheNewOne() {
         // (offline-map-1's file, kept as fine.bin: without the roads and towns, so not what Download now gets)
         val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
-        val old = File(Basemaps.fineFile(ctx).parentFile, "fine.bin").apply { parentFile!!.mkdirs(); writeBytes(medium) }
+        // (a map with towns' built-up areas, kind 6, which the built-in one hasn't: so reading it would show)
+        val withTowns = java.io.ByteArrayOutputStream().apply {
+            write("MIBM".toByteArray()); write(2); write(1)
+            write(6); write(1); listOf(10, 10, 20, 20).forEach { write(it) }; write(1); write(2); listOf(20, 20, 20, 20).forEach { write(it) }
+        }.toByteArray()
+        val old = File(Basemaps.fineFile(ctx).parentFile, "fine.bin").apply { parentFile!!.mkdirs(); writeBytes(withTowns) }
         Basemaps.forget()
         val m = Basemaps.get(ctx)!!
         assertTrue("the built-in one (no towns' built-up areas), offered the download again", m.shapes[6].isNullOrEmpty())

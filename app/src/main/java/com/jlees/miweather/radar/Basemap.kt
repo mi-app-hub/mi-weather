@@ -56,7 +56,9 @@ object Basemaps {
     const val FINE_SHA256 = "a983adc0603a0d98a1a1323e12e819d0fb1a29ca53b11f538aa91293ad535ed3"
     const val FINE_MB = 11
 
-    @Volatile private var loaded: Basemap? = null
+    // (state: the home card and an open radar follow a download or removal; they kept the old map, the removed one's
+    // 11 MB too, until made again, found 2026-12-06)
+    private var loaded by androidx.compose.runtime.mutableStateOf<Basemap?>(null)
 
     /** The map: the detailed one when it's been downloaded, else the one that comes with the app. Off the main thread. */
     fun get(ctx: Context): Basemap? = loaded ?: synchronized(this) {
@@ -81,7 +83,7 @@ object Basemaps {
         val bytes = com.jlees.miweather.weather.Http.bytes(FINE_URL, "application/octet-stream")
         val sum = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
         if (sum != FINE_SHA256) throw java.io.IOException("not the offline map")
-        read(bytes) // reads whole, or throws
+        // (the hash proves it's the file packed: it's read once, when it's wanted, not here as well)
         val f = fineFile(ctx); f.parentFile?.mkdirs()
         writeWhole(f, bytes)
         clearOld(ctx); forget()
@@ -301,6 +303,9 @@ class MapPicture {
             making = true
             scope.launch(kotlinx.coroutines.Dispatchers.Default) {
                 val next = runCatching { make(w, h, map, cx, cy, zoom, tileDp, dark, density) }.getOrNull()
+                // (failed, short of memory: tried again in a few seconds, not at the very next frame, as each redraw asked)
+                if (next == null) kotlinx.coroutines.delay(5_000)
+                // (a redraw after the wait either way: it asks again then, as nothing else may redraw a still card)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { if (next != null) shot = next; making = false; version++ }
             }
         }
@@ -323,7 +328,7 @@ class MapPicture {
  * the bigger the more zoomed out, never two overlapping, none in the top [clearTop] px (the credits' strip). (Its shapes
  * are [MapPicture]'s.)
  */
-fun DrawScope.drawMapLabels(map: Basemap, cx: Double, cy: Double, zoom: Float, tileDp: Float, dark: Boolean, clearTop: Float = 0f) {
+fun DrawScope.drawMapLabels(map: Basemap, cx: Double, cy: Double, zoom: Float, tileDp: Float, dark: Boolean, clearTop: Float = 0f, typeface: android.graphics.Typeface? = null, scale: Float = 1f) {
     val p = paintsFor.getOrPut(dark) { MapPaints(dark) }
     val world = tileDp * 2.0.pow(zoom.toDouble())
     val left = cx - size.width / 2 / world; val right = cx + size.width / 2 / world
@@ -333,8 +338,10 @@ fun DrawScope.drawMapLabels(map: Basemap, cx: Double, cy: Double, zoom: Float, t
         run {
             // which cities show: the most important zoomed out, smaller towns as it zooms in (rank 0 … 10)
             val most = ((zoom - 2.5f) * 1.3f).toInt().coerceIn(0, 10)
-            val textPx = 12.5f * density
+            // (in the app's font and the phone's text size, as the rest of the map's words: it was the system's at a fixed size)
+            val textPx = 12.5f * density * fontScale * scale // ([scale]: the app's Font Size)
             p.text.textSize = textPx; p.halo.textSize = textPx; p.halo.strokeWidth = 3f * density
+            if (typeface != null) { p.text.typeface = typeface; p.halo.typeface = typeface }
             val taken = ArrayList<RectF>()
             val copies = worldCopies(left, right)
             cities@ for (city in map.cities) for (wrap in copies) {

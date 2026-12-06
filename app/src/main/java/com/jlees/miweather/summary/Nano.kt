@@ -41,6 +41,9 @@ class WeatherNano(private val context: android.content.Context) {
     @Volatile private var chosen = 0
     private val model get() = clients[chosen].value
 
+    /** The clients made, let go (the app's screen gone). */
+    fun close() = clients.forEach { if (it.isInitialized()) runCatching { it.value.close() } }
+
     /** Asks AICore about each model and keeps the best answer; a failed check is UNKNOWN, never "unsupported". */
     suspend fun status(): NanoStatus {
         val aiCore = runCatching { context.packageManager.getApplicationInfo("com.google.android.aicore", 0).enabled }.getOrDefault(false)

@@ -1,5 +1,5 @@
 // The radar's pictures, kept as what Smooth reads from them: each tile's rain (or snow) strength, a byte a pixel, already
-// decoded and read from its colours. In memory (24 MB) and on the phone, compressed (mostly clear sky: a 64 KB tile is a
+// decoded and read from its colours. In memory (up to 24 MB, by the phone's heap: heapShare) and on the phone, compressed (mostly clear sky: a 64 KB tile is a
 // few KB), in cacheDir/radar, capped at about 50 MB, the longest unused going first. Every tile's address names its time
 // so what's kept never goes out of date: a window looked at before is assembled again from here,
 // without fetching or decoding anything, and as time moves on only the new frames' tiles are read.
@@ -30,7 +30,7 @@ object StrengthCache {
     private val written = java.util.concurrent.atomic.AtomicInteger()
     /** Bumped when everything's cleared: writes queued before it are dropped, not left on the phone after. */
     @Volatile private var generation = 0
-    private val memory = object : LruCache<String, ByteArray>(24 shl 20) {
+    private val memory = object : LruCache<String, ByteArray>(com.jlees.miweather.radar.heapShare(0.08, 24L shl 20)) {
         // (the one shared clear tile counted as next to nothing: it filled the cache with nothing on clear days)
         override fun sizeOf(key: String, value: ByteArray) = if (isClearTile(value)) key.length * 2 + 64 else value.size // (its key and entry, so the cap still bounds them)
     }
@@ -59,7 +59,10 @@ object StrengthCache {
             if (!keep || g != generation) return@launch
             runCatching {
                 // (a clear tile: an empty file, which says so; one of them per tile was most of the folder on a clear day)
-                d.mkdirs(); writeWhole(File(d, cacheName(key)), if (isClearTile(bytes)) ByteArray(0) else deflate(bytes))
+                val f = File(d, cacheName(key))
+                d.mkdirs(); writeWhole(f, if (isClearTile(bytes)) ByteArray(0) else deflate(bytes))
+                // (cleared, or Keep Radar switched off, while it was being written: not left behind, where nothing trims it)
+                if (!keep || g != generation) { f.delete(); return@runCatching }
                 if (written.incrementAndGet() % 50 == 1) trimFolder(d, DISK_CAP, DISK_TRIM_TO)
             }
         }

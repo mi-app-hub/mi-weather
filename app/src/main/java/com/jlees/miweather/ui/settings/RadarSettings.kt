@@ -1,4 +1,4 @@
-// Settings › Radar: how the radar looks (its style and colours) and what it keeps on the phone.
+// Settings › Radar: how the radar looks, where it comes from, its storm warnings, and what it keeps on the phone.
 package com.jlees.miweather.ui.settings
 
 import com.jlees.miweather.ui.common.Txt
@@ -39,21 +39,42 @@ import com.jlees.miweather.ui.common.Sym
 import com.jlees.miweather.ui.common.touchable
 import kotlinx.coroutines.launch
 
-fun radarSection(vm: WeatherViewModel) = SettingsSection("radar", "Radar", "radar", "How the radar looks, where it comes from and what it keeps", listOf(
+fun radarSection(vm: WeatherViewModel) = SettingsSection("radar", "Radar", "radar", "How the radar looks, where it comes from and what it keeps", listOfNotNull(
+    // (each part under its heading: with no headings, everything after Warning Types, Keep Radar, Storage and Map, sat in
+    // its card and was found in search as a warning type; found 2026-12-06)
+    SettingsHeading("Look"),
     SettingsRow("Style", "radar style rain snow overlay original smooth shapes blobs morph look pictures") {
         ChoiceItem("radar", "Style", "The radar's own pictures, or shapes that morph between frames", vm.settings.radarStyle) { vm.updateSettings { copy(radarStyle = it) } }
     },
     SettingsRow("GPU Acceleration", "radar gpu graphics chip acceleration hardware smooth fast speed playback battery shader") { GpuItem(vm) },
+    SettingsRow("Colors", "radar colours colors palette pack theme classic ocean sunset aurora heat vivid neon colorblind color blind accessible rain snow temperature wind key") {
+        RadarColorsItem(vm)
+    },
+    SettingsHeading("Source"),
     SettingsRow("Source", "radar source rainviewer noaa nexrad hrrr iowa state mesonet us united states forecast radar") {
         ChoiceItem("public", "Source", "NOAA's US radar with forecast radar, or RainViewer's worldwide", vm.settings.radarSource) {
             // (what's kept from the other source goes in updateSettings, however the source changes)
             vm.updateSettings { copy(radarSource = it) }
         }
     },
-    SettingsRow("Colors", "radar colours colors palette pack theme classic ocean sunset aurora heat vivid neon colorblind color blind accessible rain snow temperature wind key") {
-        RadarColorsItem(vm)
+    SettingsHeading("Warnings"),
+    // (its keywords take its hidden rows' words too, so they're found while it's off)
+    SettingsRow("Warnings", "radar warnings alerts tornado severe thunderstorm flood flash outline polygon nws national weather service where near me my area types kinds squall marine dust extreme wind storm") { RadarWarningsItem(vm) },
+    // (which and where, while they're on: the user's ask, 2026-12-06)
+    if (!vm.settings.radarWarnings) null else SettingsRow("Where", "radar warnings where near me my area united states us everywhere local show") {
+        ChoiceItem("my_location", "Where", "Across the US, or only within about 80 km of you", vm.settings.radarWarningsWhere) { vm.updateSettings { copy(radarWarningsWhere = it) } }
     },
-    SettingsRow("Warnings", "radar warnings alerts tornado severe thunderstorm flood flash outline polygon nws national weather service") { RadarWarningsItem(vm) },
+    if (!vm.settings.radarWarnings) null else SettingsHeading("Warning Types"),
+    *(if (!vm.settings.radarWarnings) emptyArray() else WARNING_KINDS.map { (event, icon) ->
+        // (named without "Warning", which the heading says; kept by NWS's full name, the saved value)
+        val name = event.removeSuffix(" Warning")
+        SettingsRow(name, "radar warning type kind show hide ${event.lowercase()}") {
+            SwitchItem(icon, name, null, event !in vm.settings.radarWarningsHidden) { on ->
+                vm.updateSettings { copy(radarWarningsHidden = if (on) radarWarningsHidden - event else radarWarningsHidden + event) }
+            }
+        }
+    }.toTypedArray()),
+    SettingsHeading("On Your Phone"),
     SettingsRow("Keep Radar", "radar keep cache save store storage offline phone kept") {
         val ctx = androidx.compose.ui.platform.LocalContext.current
         val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -66,6 +87,15 @@ fun radarSection(vm: WeatherViewModel) = SettingsSection("radar", "Radar", "rada
     SettingsRow("Storage", "radar storage cache space size clear delete free tiles map memory kept saved") { RadarStorageItem(vm.settings.radarCache) },
     SettingsRow("Map", "radar map offline world download detailed natural earth no connection countries states cities coast towns rivers") { OfflineMapItem() },
 ))
+
+/** NWS's outlined warnings, as the radar can show them, each with its symbol (Settings › Radar › Warning Types). */
+private val WARNING_KINDS = com.jlees.miweather.weather.Nws.MAP_EVENTS.map { e ->
+    e to when (e) {
+        "Tornado Warning", "Extreme Wind Warning" -> "air"; "Severe Thunderstorm Warning" -> "thunderstorm"; "Flash Flood Warning" -> "rainy_heavy"
+        "Flood Warning" -> "water_drop"; "Flood Advisory" -> "rainy_light"; "Snow Squall Warning" -> "snowing_heavy"; "Dust Storm Warning" -> "foggy"
+        "Special Marine Warning" -> "rainy"; else -> "info"
+    }
+}
 
 /** GPU Acceleration: Smooth drawn on the graphics chip. Before Android 13 it can't be: shown off and grayed out. */
 @Composable
@@ -148,8 +178,8 @@ private fun OfflineMapItem() {
     val subtitle = when {
         busy -> if (detailed) "Removing the detailed map…" else "Downloading the detailed map…"
         failed -> if (detailed) "Couldn't remove it. Try again in a moment" else "Couldn't download it. Try again in a moment"
-        detailed -> "Detailed: every state and province, more rivers and lakes, 7,000 cities, towns and roads"
-        else -> "Built in: coasts, countries and big cities. Detailed adds every state, more rivers, towns and roads ($mb MB)"
+        detailed -> "Detailed, with every state, more rivers and 7,000 cities, towns and roads"
+        else -> "Coasts and big cities; Detailed adds states, towns and roads ($mb MB)"
     }
     Item("public", "Map", subtitle, trailing = {
         androidx.compose.material3.TextButton(

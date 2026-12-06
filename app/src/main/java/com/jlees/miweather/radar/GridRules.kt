@@ -4,6 +4,13 @@ package com.jlees.miweather.radar
 
 import kotlin.math.abs
 
+/**
+ * A memory cache's size on this phone: [share] of the app's heap, at most [cap] bytes. The radar's caches were fixed
+ * sizes, about 150 MB in all, and ran a 48 MB heap (Android 8's smaller phones) out of memory while panning (found
+ * 2026-12-06): each now takes its share of what the phone gives, up to what it took before.
+ */
+fun heapShare(share: Double, cap: Long, heap: Long = Runtime.getRuntime().maxMemory()): Int = minOf(cap, (heap * share).toLong()).toInt()
+
 /** A part of the world in world units (0..1 across at zoom 0), with the zoom its grid was made for. */
 data class Area(val left: Double, val top: Double, val right: Double, val bottom: Double, val zoom: Float) {
     fun contains(o: Area) = o.left >= left && o.right <= right && o.top >= top && o.bottom <= bottom

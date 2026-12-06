@@ -102,11 +102,7 @@ object TileStore {
         // (and the radar's read tiles, kept apart from the map's, in their own budget)
         StrengthCache.at(File(ctx.applicationContext.cacheDir, "radar"))
         GfsGrids.at(File(ctx.applicationContext.cacheDir, "gfs"))
-        // (RainViewer's pictures, in a folder of their own: "tiles" held the online map's too, no longer used, and goes)
-        tiles ?: Tiles(File(ctx.applicationContext.cacheDir, "pictures")).also { t ->
-            tiles = t
-            Thread { File(ctx.applicationContext.cacheDir, "tiles").deleteRecursively() }.start()
-        }
+        tiles ?: Tiles(File(ctx.applicationContext.cacheDir, "pictures")).also { tiles = it }
     }
 }
 
@@ -142,16 +138,18 @@ object GfsGrids {
         // (each step as it is at this moment: trimMemory, on the main thread, can empty kept between a check and a read)
         fun steps() = times.mapNotNull { t -> GfsStep(t, fields.associateWith { kept[t to it] ?: return@mapNotNull null }) }
         val first = times.minByOrNull { kotlin.math.abs(it - now) } ?: return null
-        if (!have(first) && load(first, fields) && times.size > 1) partial(GridHere(gfsGrid(area, steps(), layer), area))
+        // (sampling the grid is up to 49 × 49 points a step: on a worker, not the main thread its caller runs on)
+        if (!have(first) && load(first, fields) && times.size > 1) partial(GridHere(withContext(Dispatchers.Default) { gfsGrid(area, steps(), layer) }, area))
         // the rest side by side (four at a time: a handful of small requests to Amazon's open data)
         val gate = kotlinx.coroutines.sync.Semaphore(4)
         kotlinx.coroutines.coroutineScope { times.filter { !have(it) }.map { t -> launch { gate.withPermit { load(t, fields) } } } }
-        // (a day's worth at most in memory: the oldest steps go first)
-        while (kept.size > 16 * 7) kept.keys.minByOrNull { it.first }?.let { kept.remove(it) }
+        // (only the steps this timeline needs stay in memory: each field is the whole world, about 260 KB, and a long session
+        // kept up to 112 of them, about 29 MB)
+        kept.keys.filter { it.first !in times }.forEach { kept.remove(it) }
         // (trimmed meanwhile, the app gone to the background: nothing, not fetched all over again; the grid drawn stays)
         val have = steps()
         if (have.isEmpty()) return null
-        GridHere(gfsGrid(area, have, layer), area)
+        GridHere(withContext(Dispatchers.Default) { gfsGrid(area, have, layer) }, area)
     }
 
     /** [fields] at step [t] into memory: each from the phone's copy when it's fresh, the rest fetched (and kept). False when they can't be had. */
@@ -166,6 +164,8 @@ object GfsGrids {
             if (folder != null && StrengthCache.keep) runCatching {
                 folder.mkdirs()
                 s.raw.forEach { (f, b) -> file(f)?.let { writeWhole(it, b) } }
+                // (Keep Radar switched off, or cleared, while it was written: not left behind, where nothing trims it)
+                if (!StrengthCache.keep) s.raw.keys.forEach { f -> file(f)?.delete() }
                 // steps past what's ever read again go (only those under KEPT_MS are)
                 folder.listFiles()?.forEach { o -> if (System.currentTimeMillis() - o.lastModified() > KEPT_MS) o.delete() }
             }
@@ -350,9 +350,7 @@ fun hrrrZoom(level: Int) = (level - 1).coerceIn(0, 7)
 /** The frames for a place RainViewer serves: its radar, then the next hour carried on. */
 private fun rainViewerFrames(frames: List<RainFrame>, snow: Boolean, level: Int): Plan {
     val (z, size) = rainViewerTiles(level)
-    // (read on the graphics chip where it can: GpuCompute.kt)
-    val chip: ((android.graphics.Bitmap) -> ByteArray?)? = if (gpuMorph) ({ b -> GpuCompute.strengths(b, snow) }) else null
-    val radar = frames.map { f -> FrameSpec(f.time, listOf(TileLayer(z, size, if (snow) "rv-snow" else "rv-rain", { zz, x, y -> f.url(zz, x, y, size) }, chip) { strengths(it, snow) })) }
+    val radar = frames.map { f -> FrameSpec(f.time, listOf(TileLayer(z, size, if (snow) "rv-snow" else "rv-rain", { zz, x, y -> f.url(zz, x, y, size) }) { strengths(it, snow) })) }
     return Plan(radar + aheadOf(frames.last().time).map { FrameSpec(it, emptyList(), carried = 1f) }, radar.size - 1, z to size)
 }
 
@@ -439,6 +437,12 @@ suspend fun loadBlobs(
                     val part: suspend (RainBlobs) -> Unit = { part -> if ((cur == null || moved) && !holding()) { onSet(part); shown = part } }
                     val only = window?.let { w -> { i: Int -> i == p.now || (i - at) in w } }
                     Blobs.build(area, p.frames, p.now, p.detail, snow, fine, reuse, part, fetch, rainAt, base, sharpOnly, { onProgress(stage, it) }, at, only)
+                }.onFailure { e ->
+                    // (cancelled: passed on, not turned into "no set")
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    // (out of memory: the caches let go, and no set: the load ends, nothing tried again into the full heap; thrown,
+                    // nothing caught it and the app closed)
+                    if (e is OutOfMemoryError) { TileStore.made()?.trimMemory(); StrengthCache.trimMemory(); SmoothTiles.clear(); GfsGrids.trimMemory() }
                 }.getOrNull()
             }
         }
@@ -476,9 +480,8 @@ suspend fun loadBlobs(
             if (!hold && q != null && !q.fine && q.area == area) {
                 val f = focusIn(whole)
                 val near = (f - 6)..(f + 8)
-                build(level, fine = false, reuse = Blobs.last, base = q, sharpOnly = { it in near }, stage = LoadStage.NEAR)?.let { first ->
-                    onSet(first); cur = first; shown = first
-                }
+                val first = build(level, fine = false, reuse = Blobs.last, base = q, sharpOnly = { it in near }, stage = LoadStage.NEAR, window = -6..8) ?: return
+                onSet(first); cur = first; shown = first
             }
             val full = build(level, fine = true, reuse = cur?.takeIf { it.fine || it.sharp.any { s -> s } } ?: Blobs.last, stage = LoadStage.ALL) ?: return
             onSet(full); cur = full; shown = full
@@ -560,11 +563,12 @@ fun radarCacheBytes(ctx: Context): Long =
 fun trimRadarMemory() {
     Blobs.background = true
     Blobs.packLast(); TileStore.made()?.trimMemory(); StrengthCache.trimMemory(); SmoothTiles.clear(); GfsGrids.trimMemory()
-    if (gpuMorph) forgetFieldPictures()
+    // (main-thread things: the background check trims from its own thread, where no radar is drawn)
+    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) { forgetIsobars(); if (gpuMorph) forgetFieldPictures() }
 }
 
 /** The radar's settings handed to its engine (Keep Radar, GPU Acceleration): each time they change (WeatherViewModel). */
-fun applyRadarSettings(s: com.jlees.miweather.data.Settings) { StrengthCache.keep = s.radarCache; Blobs.gpu = s.radarGpu }
+fun applyRadarSettings(s: com.jlees.miweather.data.Settings) { StrengthCache.keep = s.radarCache }
 
 /** Everything the radar keeps, gone: on the phone and in memory (it fetches again as it's looked at). Off the main thread. */
 fun clearRadarCache(ctx: Context) {

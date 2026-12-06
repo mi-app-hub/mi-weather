@@ -49,26 +49,6 @@ class PixelReader {
     private companion object { const val BITS = 12; const val SIZE = 1 shl BITS }
 }
 
-/**
- * The two scales for the graphics chip (GpuCompute.kt): each colour premultiplied as a picture stores it (red, green,
- * blue, alpha, 0 … 255; rain's then snow's, as [readPixel] tries them, a see-through one out of reach), and what each
- * stands for (0 … 255, as [strengths] reads it) in the rain layer and in the snow layer.
- */
-fun paletteForChip(): Triple<FloatArray, FloatArray, FloatArray> {
-    val all = RAIN.map { it.toInt() } + SNOW.map { it.toInt() }
-    val pal = FloatArray(all.size * 4); val rain = FloatArray(all.size); val snow = FloatArray(all.size)
-    for ((i, c) in all.withIndex()) {
-        val a = c ushr 24
-        if (a == 0) { for (k in 0..3) pal[i * 4 + k] = -1000f; continue }
-        pal[i * 4] = ((c shr 16) and 0xFF) * a / 255f; pal[i * 4 + 1] = ((c shr 8) and 0xFF) * a / 255f
-        pal[i * 4 + 2] = (c and 0xFF) * a / 255f; pal[i * 4 + 3] = a.toFloat()
-        val reading = if (i < RAIN.size) i else (i - RAIN.size) or SNOWY
-        val v = Math.round(strength(reading) * 255).toFloat()
-        if (i < RAIN.size) rain[i] = v else snow[i] = v
-    }
-    return Triple(pal, rain, snow)
-}
-
 /** How strong a reading is (0 … 1), for rain or for snow (snow shows weaker on radar, so its scale tops out sooner). */
 fun strength(reading: Int): Float {
     if (reading < 0) return 0f

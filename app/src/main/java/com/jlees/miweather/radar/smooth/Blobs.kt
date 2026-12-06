@@ -14,7 +14,7 @@
 //  - GpuMorph.kt (the graphics chip) and Morpher.kt (the processor): any moment between two frames as one field, both
 //    frames carried along the motion to that moment and their amounts mixed, so a shower slides, turns, grows or
 //    shrinks, and one that's ending thins until it's gone rather than a ghost fading out over its next place;
-//  - GpuCompute.kt: reading the pictures on the chip where that's quicker; StrengthCache.kt: what's been read, kept.
+//  - StrengthCache.kt: what's been read, kept.
 // Pleasing more than exact: the rest of the app is the accurate part.
 package com.jlees.miweather.radar.smooth
 
@@ -41,7 +41,9 @@ import kotlin.math.roundToInt
  * across, as many down as keeps cells square.
  */
 internal const val MIN_COLS = 320
-internal const val MAX_COLS = 800
+// (fewer on a small heap: a set is up to 77 frames of cols × rows, and 800 across ran a 48 MB heap out of memory with
+// the caches; the smaller two multiples of the lattice, LATTICE)
+internal val MAX_COLS = Runtime.getRuntime().maxMemory().let { h -> if (h < 96L shl 20) 480 else if (h < 192L shl 20) 624 else 800 }
 /**
  * The lattice a set's area sits on, in its cells ([latticeArea]): every way a field is made (a grid 2, 3 or 4 times
  * coarser, enlarged; the motion's blocks of [BLOCK] × [DOWN]) divides it, so two sets at the same detail have the very
@@ -107,6 +109,12 @@ class RainBlobs(
      * frames since are read into it (only those).
      */
     fun fresh() = System.currentTimeMillis() / 1000 - times[now] < KEPT_FOR
+    /**
+     * How far anything moves between its frames, in cells (at least 1): what the chip's morph searches. Worked out once,
+     * where the set's made (off the main thread: it's every motion in it, about 1.4 million numbers, and the chip's drawer
+     * read them on the main thread for each new set, found 2026-12-06).
+     */
+    val reach: Float by lazy { (moveX + moveY).maxOf { m -> m.maxOfOrNull { kotlin.math.abs(it) } ?: 0f }.coerceAtLeast(1f) }
 }
 
 /**
@@ -115,8 +123,6 @@ class RainBlobs(
  */
 class TileLayer(
     val z: Int, val size: Int, val kind: String, val url: (z: Int, x: Int, y: Int) -> String,
-    /** The same reading done on the graphics chip (GpuCompute.kt; null where it can't, or it failed). */
-    val chip: ((Bitmap) -> ByteArray?)? = null,
     /** Whether the source has anything at tile (z, x, y) (null: everywhere); a tile it hasn't is clear, never asked for. */
     val covers: ((z: Int, x: Int, y: Int) -> Boolean)? = null,
     /** How fine the source itself is (km; 0: its pictures' own pixels): HRRR's 3 km, however finely its tiles are drawn. */
@@ -135,7 +141,9 @@ class FrameSpec(
 ) {
     /** What it's made from (its layers' readings and pictures): the same key, the same frame (by [tileKey]: NOAA's frame
      * changing address at 30 minutes old was made again, its motion too). */
-    val key: String = layers.joinToString("|") { it.kind + "@" + tileKey(it.url(0, 0, 0)) } + if (carried > 0f) "~$time~$carried" else ""
+    // (and its zoom: a frame read at the level below, the quick look's, matched the full set's and was kept as sharp, zoomed
+    // in where both sets' cells are alike, found 2026-12-06)
+    val key: String = layers.joinToString("|") { it.kind + "@" + it.z + "@" + tileKey(it.url(0, 0, 0)) } + if (carried > 0f) "~$time~$carried" else ""
 }
 
 /**
@@ -149,8 +157,6 @@ private val pixelArrays = ThreadLocal<IntArray>()
 private fun pixels(n: Int): IntArray = pixelArrays.get()?.takeIf { it.size == n } ?: IntArray(n).also { pixelArrays.set(it) }
 
 object Blobs {
-    /** Whether the graphics chip may read the pictures and work out the motion (Settings › Radar › GPU Acceleration). */
-    @Volatile var gpu = true
     /** The app is in the background (MainActivity): sets built meanwhile are kept packed. */
     @Volatile var background = false
 
@@ -184,8 +190,11 @@ object Blobs {
         if (old != null && old.fine && old.area != set.area) pack(old)
     }
 
+    /** The last set [find] unpacked: already among the recent, so never packed again (tens of MB compressed for nothing). */
+    @Volatile private var unpacked: RainBlobs? = null
+
     /** [old] compressed in among the recent (off the main thread). */
-    private fun pack(old: RainBlobs): kotlinx.coroutines.Job { val gen = generation; return packing.launch {
+    private fun pack(old: RainBlobs): kotlinx.coroutines.Job { if (old === unpacked) { unpacked = null; return kotlinx.coroutines.Job().apply { complete() } }; val gen = generation; return packing.launch {
         val p = Packed(old)
         synchronized(recent) {
             if (gen != generation) return@launch
@@ -202,17 +211,20 @@ object Blobs {
     @Synchronized fun packLast(): kotlinx.coroutines.Job? {
         val old = last ?: return null
         last = null
+        if (old !== unpacked) unpacked = null // (never held on past its being let go)
         return if (old.fine && old.fresh()) pack(old) else null
     }
 
     /** Every set kept, gone (the radar cache cleared). */
-    @Synchronized fun forget() { generation++; last = null; synchronized(recent) { recent.clear() } }
+    @Synchronized fun forget() { generation++; last = null; unpacked = null; synchronized(recent) { recent.clear() } }
 
     /** A set kept for the window around [view] (the last, or one packed away), for [snow], still recent; or null. Unpacks: off the main thread. */
     fun find(view: Area, snow: Boolean): RainBlobs? {
         last?.takeIf { it.snow == snow && it.fresh() && !needsBlobs(it.area, view) }?.let { return it }
         val p = synchronized(recent) { recent.firstOrNull { it.snow == snow && it.fresh() && !needsBlobs(it.area, view) } } ?: return null
-        return p.unpack()
+        // (kept as the last, so the card, Rain Arrival and the radar share this one: each unpacked its own whole copy, tens
+        // of MB; in the background it's only read)
+        return p.unpack().also { unpacked = it; if (!background) keep(it) }
     }
 
     /**
@@ -235,7 +247,6 @@ object Blobs {
         val bx = cols / DOWN / BLOCK; val by = rows / DOWN / BLOCK
         val times = frames.map { it.time }
         val cellKm = (area.right - area.left) * 40_075.0 * cos(Math.toRadians(latOf((area.top + area.bottom) / 2))) / cols
-        val chip = Blobs.gpu && gpuMorph
         val empty = ByteArray(cols * rows)
         val still = FloatArray(bx * by); val noMove = still to still
 
@@ -246,8 +257,7 @@ object Blobs {
             if (l.covers?.invoke(l.z, x, y) == false) return clearTile(l.size)
             val url = l.url(l.z, x, y); val key = l.kind + "@" + tileKey(url)
             return StrengthCache.get(key, l.size) ?: tile(url)?.takeIf { it.width == l.size && it.height == l.size }?.let { bmp ->
-                val cpu = { runCatching { l.read(pixels(l.size * l.size).also { px -> bmp.getPixels(px, 0, l.size, 0, 0, l.size, l.size) }) }.getOrNull() }
-                if (chip && l.chip != null) Quicker.reads.run({ l.chip.invoke(bmp) }, cpu, trial = fine) else cpu()
+                runCatching { l.read(pixels(l.size * l.size).also { px -> bmp.getPixels(px, 0, l.size, 0, 0, l.size, l.size) }) }.getOrNull()
             }?.let { if (it.all { b -> b == 0.toByte() }) clearTile(l.size) else it } // (all clear: the one shared clear tile, no work after)
                 ?.also { StrengthCache.put(key, it) }
         }
@@ -377,7 +387,7 @@ object Blobs {
             shownAt = System.currentTimeMillis()
             val mv = (0..hi).map { if (it < lo || it == hi) noMove else moves[it] ?: noMove }
             onPart(RainBlobs(snow, fine, area, cols, rows, (0..hi).map { heldAt(maxOf(it, lo)) }, bx, by, mv.map { it.first }, mv.map { it.second },
-                times.take(hi + 1), now, List(hi + 1) { false }, partial = true))
+                times.take(hi + 1), now, List(hi + 1) { false }, partial = true).also { it.reach })
         }
 
         // ---- the radar: newest first, each one's motion to the next as it comes
@@ -433,50 +443,10 @@ object Blobs {
         val each = (0 until frames.size).map { if (it == frames.size - 1) noMove else moves[it]!! } // (the last has nothing after it)
         progress(1f)
         RainBlobs(snow, fine, area, cols, rows, fields.map { it!! }, bx, by, each.map { it.first }, each.map { it.second }, times, now, whole.toList(), sharp.toList(), frames.map { it.key })
-            .also { Blobs.keep(it, gen) }
+            .also { it.reach; Blobs.keep(it, gen) }
     }
 
     private fun bytes(f: FloatArray) = ByteArray(f.size) { f[it].roundToInt().coerceIn(0, 255).toByte() }
-}
-
-/**
- * Which way of doing one of the build's jobs is quicker on this phone, the graphics chip's or the processor's. Until
- * it's known, the processor's answer is used, and the chip's way is timed beside it, off to one side, one at a time (so
- * trying it never holds the radar up; and only while the full detail's read, behind what's showing already); after a
- * few (the chip's very first, while its shader's made, not counted) the quicker is kept for the session. Phones differ
- * a lot: a chip's round trip can cost more than a light job takes the processor. The chip failing (no answer) settles it
- * for the processor.
- */
-internal class Quicker(private val aside: (() -> Unit) -> Unit = { job -> trials.launch { job() } }) {
-    private var tries = 0; private var chipNs = 0L; private var cpuNs = 0L
-    private val trying = java.util.concurrent.atomic.AtomicBoolean()
-    @Volatile private var chip: Boolean? = null
-
-    /** [onChip] or [onCpu], whichever's known to be quicker; still trying, the processor's, the chip's tried if [trial]. */
-    fun <T> run(onChip: () -> T?, onCpu: () -> T, trial: Boolean = true): T {
-        // (the chip failing once chosen: the processor from then on, not a failed try before every read)
-        when (chip) { true -> return onChip() ?: onCpu().also { chip = false }; false -> return onCpu(); null -> {} }
-        val t0 = System.nanoTime(); val p = onCpu(); val cpu = System.nanoTime() - t0
-        if (trial && trying.compareAndSet(false, true)) aside {
-            try {
-                val t1 = System.nanoTime(); val c = runCatching(onChip).getOrNull(); val onIt = System.nanoTime() - t1
-                synchronized(this) {
-                    if (chip == null) {
-                        if (c == null) chip = false
-                        else if (tries++ > 0) { chipNs += onIt; cpuNs += cpu; if (tries > TRIES) chip = chipNs < cpuNs }
-                    }
-                }
-            } finally { trying.set(false) }
-        }
-        return p
-    }
-
-    companion object {
-        internal const val TRIES = 4
-        private val trials = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO) // (it waits on the chip)
-        /** Reading pictures to strengths. */
-        val reads = Quicker()
-    }
 }
 
 /** How many other windows' sets are kept packed away, at most (fewer when they're big: [PACKED_BYTES]). */
@@ -497,7 +467,7 @@ class Packed(set: RainBlobs) {
     fun fresh() = System.currentTimeMillis() / 1000 - times[now] < KEPT_FOR
     /** The set again, as it was. */
     fun unpack() = RainBlobs(snow, fine, area, cols, rows, packed.map { inflate(it) }, blocksX, blocksY,
-        moveX.map { bytesFloat(inflate(it)) }, moveY.map { bytesFloat(inflate(it)) }, times, now, whole, sharp, keys)
+        moveX.map { bytesFloat(inflate(it)) }, moveY.map { bytesFloat(inflate(it)) }, times, now, whole, sharp, keys).also { it.reach }
 }
 
 private fun floatBytes(f: FloatArray): ByteArray = java.nio.ByteBuffer.allocate(f.size * 4).also { it.asFloatBuffer().put(f) }.array()
@@ -507,7 +477,7 @@ private fun bytesFloat(b: ByteArray): FloatArray = FloatArray(b.size / 4).also {
 internal const val KEPT_FOR = 2 * 3600L
 
 /** At most this much (compressed) of other windows' sets is kept. */
-private const val PACKED_BYTES = 40L * 1024 * 1024
+private val PACKED_BYTES = com.jlees.miweather.radar.heapShare(0.1, 40L shl 20).toLong()
 
 /** Whether [have] no longer serves [view]: none yet, the map gone past it, or zoomed a level or more away. */
 fun needsBlobs(have: Area?, view: Area): Boolean = have == null || abs(have.zoom - view.zoom) >= 1f || !have.contains(view)

@@ -71,7 +71,7 @@ fun momentOf(g: Grid, ha: Int, hb: Int, f: Float): Moment {
 internal fun DrawScope.forecastLayer(
     g: GridHere, layer: RadarLayer, m: Moment, picture: ImageBitmap?, cx: Double, cy: Double, zoom: Float, tilePx: Float,
     u: Units, text: TextMeasurer, font: FontFamily, alpha: Float = 1f, arrows: Boolean = true,
-    wash: Boolean = true, marks: Boolean = true, blend: androidx.compose.ui.graphics.BlendMode = androidx.compose.ui.graphics.BlendMode.SrcOver,
+    wash: Boolean = true, marks: Boolean = true,
     /** The marks' colour: white over a wash or a dark map; [windInk] over the plain map. */
     ink: Color = Color.White,
 ) {
@@ -88,7 +88,7 @@ internal fun DrawScope.forecastLayer(
             // (floored, not truncated: off the left or top edge, truncating moved it a pixel against the numbers as it panned)
             dstOffset = IntOffset(kotlin.math.floor(sx(a.left) - cw / 2).toInt(), kotlin.math.floor(sy(a.top) - ch / 2).toInt()),
             dstSize = IntSize((cw * cols).toInt(), (ch * rows).toInt()),
-            alpha = alpha, filterQuality = FilterQuality.Low, blendMode = blend,
+            alpha = alpha, filterQuality = FilterQuality.Low,
         )
     }
     if (!marks) return
@@ -212,10 +212,13 @@ private const val ISOBAR_UNITS = 1024.0
 /** A moment's pressure lines (each level's colour and shape, in world units × [ISOBAR_UNITS]) and its highs and lows. */
 private class IsobarShapes(val levels: List<Pair<Color, Path>>, val marks: List<Triple<Int, Int, Boolean>>)
 
-/** The last few moments' pressure shapes (drawn on the main thread only). */
+/** The last few moments' pressure shapes (drawn on the main thread only; let go with the radar's memory, [forgetIsobars]). */
 private val isobarShapes = object : LinkedHashMap<Pair<GridHere, Moment>, IsobarShapes>(8, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<GridHere, Moment>, IsobarShapes>?) = size > 6
 }
+
+/** The pressure shapes kept, let go (the radar's memory trimmed: the app gone to the background). */
+internal fun forgetIsobars() = isobarShapes.clear()
 
 /**
  * The lines of equal value every [step] through [v] ([rows] × [cols], NaN unknown), each piece within one square of four
@@ -223,26 +226,31 @@ private val isobarShapes = object : LinkedHashMap<Pair<GridHere, Moment>, Isobar
  * between its two points.
  */
 fun isobars(v: FloatArray, rows: Int, cols: Int, step: Float): List<FloatArray> {
-    val known = v.filter { !it.isNaN() }; if (known.isEmpty()) return emptyList()
+    // (worked out on the main thread at each new moment while scrubbing: nothing made anew in the loops but the pieces
+    // themselves; it made about 180,000 small arrays a step, found 2026-12-06)
+    var lo = Float.POSITIVE_INFINITY; var hi = Float.NEGATIVE_INFINITY
+    for (x in v) if (!x.isNaN()) { if (x < lo) lo = x; if (x > hi) hi = x }
+    if (lo > hi) return emptyList()
     val out = ArrayList<FloatArray>()
-    var level = kotlin.math.ceil(known.min() / step) * step
-    while (level <= known.max()) {
+    val p = FloatArray(4); val xs = FloatArray(4); val ys = FloatArray(4); val cross = FloatArray(8)
+    var level = kotlin.math.ceil(lo / step) * step
+    while (level <= hi) {
         for (r in 0 until rows - 1) for (c in 0 until cols - 1) {
-            val p = floatArrayOf(v[r * cols + c], v[r * cols + c + 1], v[(r + 1) * cols + c + 1], v[(r + 1) * cols + c])
-            if (p.any { it.isNaN() }) continue
+            p[0] = v[r * cols + c]; p[1] = v[r * cols + c + 1]; p[2] = v[(r + 1) * cols + c + 1]; p[3] = v[(r + 1) * cols + c]
+            if (p[0].isNaN() || p[1].isNaN() || p[2].isNaN() || p[3].isNaN()) continue
             // the corners (top left, top right, bottom right, bottom left) and where the level crosses each side between them
-            val xs = floatArrayOf(c.toFloat(), c + 1f, c + 1f, c.toFloat()); val ys = floatArrayOf(r.toFloat(), r.toFloat(), r + 1f, r + 1f)
-            val cross = ArrayList<Float>(8)
+            xs[0] = c.toFloat(); xs[1] = c + 1f; xs[2] = c + 1f; xs[3] = c.toFloat(); ys[0] = r.toFloat(); ys[1] = r.toFloat(); ys[2] = r + 1f; ys[3] = r + 1f
+            var n = 0
             for (e in 0 until 4) {
                 val q = (e + 1) % 4
                 if ((p[e] < level) != (p[q] < level)) {
                     val f = (level - p[e]) / (p[q] - p[e])
-                    cross += xs[e] + (xs[q] - xs[e]) * f; cross += ys[e] + (ys[q] - ys[e]) * f
+                    cross[n++] = xs[e] + (xs[q] - xs[e]) * f; cross[n++] = ys[e] + (ys[q] - ys[e]) * f
                 }
             }
             // two crossings: one piece; four (a saddle): two, paired by the square's middle
-            if (cross.size == 4) out += floatArrayOf(cross[0], cross[1], cross[2], cross[3], level)
-            else if (cross.size == 8) {
+            if (n == 4) out += floatArrayOf(cross[0], cross[1], cross[2], cross[3], level)
+            else if (n == 8) {
                 val mid = (p[0] + p[1] + p[2] + p[3]) / 4
                 if ((mid < level) == (p[0] < level)) { out += floatArrayOf(cross[0], cross[1], cross[6], cross[7], level); out += floatArrayOf(cross[2], cross[3], cross[4], cross[5], level) }
                 else { out += floatArrayOf(cross[0], cross[1], cross[2], cross[3], level); out += floatArrayOf(cross[4], cross[5], cross[6], cross[7], level) }
@@ -281,12 +289,11 @@ fun windInk(dark: Boolean) = if (dark) Color.White else Color(0xFF2A2A2E)
  * move at a speed the eye can follow, the same at every zoom (a light breeze still drifts, a gale streams). Only the
  * trails are redrawn each frame (their own Canvas, not the map's).
  */
-class WindFlow(private val count: Int = 1000) {
+class WindFlow(private val count: Int = 1000, private val rnd: java.util.Random = java.util.Random()) {
     private val trail = TRAIL // positions each trail remembers
     private val x = DoubleArray(count * trail); private val y = DoubleArray(count * trail)
     private val head = IntArray(count); private val filled = IntArray(count)
     private val age = FloatArray(count); private val life = FloatArray(count)
-    private val rnd = java.util.Random()
     private var seeded = false
     private var sinceRecord = 0f
     /** The wind on the grid at the moment showing, as screen motion (east and south, km/h). */

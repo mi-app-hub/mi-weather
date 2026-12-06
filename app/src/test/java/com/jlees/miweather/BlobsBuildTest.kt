@@ -74,7 +74,11 @@ class BlobsBuildTest {
     // the home page's quick look over a set kept for here that's behind: brought up to the newest frame (it waited ~20 s
     // doing nothing, so the card and Rain Arrival stayed on the old radar for up to two hours)
     @Test fun aKeptSetBehindTheRadarIsBroughtUpToDate() = runBlocking {
-        Blobs.forget(); Blobs.gpu = false
+        Blobs.forget()
+        try { keptSetBroughtUpToDate() } finally { Blobs.forget() }
+    }
+
+    private suspend fun keptSetBroughtUpToDate() {
         val newest = System.currentTimeMillis() / 1000 / 600 * 600
         fun frames(last: Long) = (11 downTo 0).map { k -> com.jlees.miweather.radar.RainFrame(last - k * 600) { z, x, y, size -> "test://rv/${last - k * 600}/$z/$x/$y/$size" } }
         // (clear pictures of the size asked: what's read doesn't matter here, only which frames)
@@ -92,7 +96,6 @@ class BlobsBuildTest {
         }
         assertEquals(newest, next?.let { it.times[it.now] })
         assertTrue("brought up to date at once, not after idling: $took ms", took < 10_000)
-        Blobs.forget(); Blobs.gpu = true
     }
 
     // a world of showers, each tile's picture carrying its strengths
@@ -135,6 +138,21 @@ class BlobsBuildTest {
         val among = SmoothTiles.of("test-edge", grid, 3, 3, 1, 1, 64, 1, 0f)!!
         assertFalse(alone.contentEquals(among))
         assertTrue("kept: the very same once made", among === SmoothTiles.of("test-edge", grid, 3, 3, 1, 1, 64, 1, 0f))
+    }
+
+    @Test fun aBigTileWorkedOutInQuartersIsTheSame() {
+        // RainViewer's 512 tiles are rounded off a quarter at a time (a quarter of the memory): number for number the whole
+        // field's, storms across the quarters' seams and the tile's edges included
+        val rnd = java.util.Random(9)
+        val storms = List(60) { Triple(400 + rnd.nextInt(736), 400 + rnd.nextInt(736), 1 + rnd.nextInt(30)) } + Triple(768, 768, 20) + Triple(512, 700, 25)
+        fun v(x: Int, y: Int): Int { var m = 0; for ((sx, sy, r) in storms) { val d = Math.hypot((x - sx).toDouble(), (y - sy).toDouble()); if (d <= r) m = maxOf(m, (200 * (1 - d / (r + 1))).toInt() + 30) }; return m }
+        val n = 512; val all = 3 * n
+        val grid = List(9) { t -> ByteArray(n * n) { k -> v(t % 3 * n + k % n, t / 3 * n + k / n).toByte() } }
+        for (px in listOf(1f, 2f)) {
+            val whole = FloatArray(all * all) { v(it % all, it / all).toFloat() }.also { roundOff(it, all, all, px) }
+            val tile = SmoothTiles.of("test-big-$px", grid, 3, 3, 1, 1, n, spread(px), inner(px))!!
+            for (k in tile.indices) assertEquals("px $px pixel $k", whole[(n + k / n) * all + n + k % n], tile.at(k).toFloat(), 0.51f)
+        }
     }
 
     @Test fun doubledIsEnlargedSmoothly() {

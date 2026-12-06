@@ -86,6 +86,8 @@ private fun clean(s: String) = LINK.replace(s.trim()) { it.groupValues[1] }
 
 /** Asks GitHub for the release tagged "v[version]": its notes, null when there's no such release (or no notes). */
 internal suspend fun fetchReleaseNotes(version: String): ReleaseNotes? = withContext(Dispatchers.IO) {
+    // (debug installs on sample data ask no server, GitHub included: Http's rule)
+    if (com.jlees.miweather.weather.Samples.on) throw java.io.IOException("sample data: GitHub not asked")
     com.jlees.miweather.weather.ApiUses.record("api.github.com") // (Settings › Usage)
     val conn = (URL("https://api.github.com/repos/$REPO/releases/tags/v$version").openConnection() as HttpURLConnection).apply {
         connectTimeout = 10_000; readTimeout = 10_000

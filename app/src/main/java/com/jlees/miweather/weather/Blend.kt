@@ -107,7 +107,9 @@ fun forecastFrom(others: List<Pair<String, List<PointHour>>>, zone: ZoneId, lat:
     val days = hours.groupBy { dateOf(it.first.time) }.map { (date, hs) ->
         val hh = hs.map { it.first }
         fun spanOf(h: Hour) = hs.first { it.first === h }.second
-        val sixes = points.filter { dateOf(it.first) == date }.flatMap { it.second }
+        // (a step's six-hour max and min only when those six hours end within the day: MET gives them on its hourly steps
+        // too, and the evening's took in tomorrow morning's low, found 2026-12-06)
+        val sixes = points.filter { dateOf(it.first) == date && dateOf(it.first + 6 * 3600 - 1) == date }.flatMap { it.second }
         val hi = (hh.map { it.temp } + sixes.mapNotNull { it.max6 }).max(); val lo = (hh.map { it.temp } + sixes.mapNotNull { it.min6 }).min()
         val s = sunOn(date)
         val windiest = hh.maxBy { it.wind }

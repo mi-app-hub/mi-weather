@@ -1,4 +1,4 @@
-// The radar's pictures: fetched six at a time as they come into view, kept in memory (48 to 96 MB of pictures) and, as
+// The radar's pictures: fetched six at a time as they come into view, kept in memory (a quarter of the app's heap's size, 16 to 96 MB of pictures) and, as
 // each frame's are dated and never change, on the phone too, up to about 50 MB,
 // so a place you've looked at comes back at once. While a tile loads, the nearest one already here stands in for it: the
 // level above, cropped and enlarged, or the four below, shrunk. So zooming never flashes blank squares.
@@ -63,10 +63,10 @@ private const val DISK_TRIM_TO = 40L shl 20
 
 class Tiles(private val dir: File) {
     // room for every radar frame over the view (13 frames of about 8 tiles) and RainViewer's coverage, at two zooms: a
-    // quarter of the app's memory, 48 to 96 MB (the pictures live outside the app's own heap since Android 8). Too little,
+    // quarter of the app's heap's size, 16 to 96 MB (heapShare; the pictures live outside the app's own heap since Android 8). Too little,
     // and the radar's frames push out each other as it's scrubbed: each fetched and read again, round and round,
     // with the map's own tiles waiting behind them
-    private val cache = object : LruCache<String, ImageBitmap>((Runtime.getRuntime().maxMemory() / 4).coerceIn(48L shl 20, 96L shl 20).toInt()) {
+    private val cache = object : LruCache<String, ImageBitmap>(heapShare(0.25, 96L shl 20).coerceAtLeast(16 shl 20)) {
         override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
     }
     private val loading = HashSet<String>()
@@ -130,7 +130,11 @@ class Tiles(private val dir: File) {
         val f = File(dir, cacheName(tileKey(source)))
         val opts = BitmapFactory.Options().apply { inMutable = kind.isNotEmpty(); inPreferredConfig = android.graphics.Bitmap.Config.ARGB_8888 }
         fun decode(b: ByteArray) = if (b.isEmpty()) null else BitmapFactory.decodeByteArray(b, 0, b.size, opts)
-        fun fetch() = Http.bytes(source, "image/*").also { b -> if (keep && StrengthCache.keep && gen == generation) runCatching { dir.mkdirs(); writeWhole(f, b); if (writes.incrementAndGet() % 40 == 1) trimFolder(dir, DISK_CAP, DISK_TRIM_TO) } }
+        fun fetch() = Http.bytes(source, "image/*").also { b -> if (keep && StrengthCache.keep && gen == generation) runCatching {
+            dir.mkdirs(); writeWhole(f, b)
+            // (cleared, or Keep Radar switched off, while it was being written: not left behind, where nothing trims it)
+            if (!StrengthCache.keep || gen != generation) f.delete() else if (writes.incrementAndGet() % 40 == 1) trimFolder(dir, DISK_CAP, DISK_TRIM_TO)
+        } }
         // the phone's copy, if it reads (one cut short, from the app stopped mid-write, is thrown away and fetched again,
         // rather than standing in for the tile for good)
         val kept = if (keep && f.exists()) runCatching { f.readBytes() }.getOrNull()?.also { f.setLastModified(System.currentTimeMillis()) } else null

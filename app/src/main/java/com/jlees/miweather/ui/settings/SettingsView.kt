@@ -79,7 +79,7 @@ fun SettingsView(vm: WeatherViewModel) {
                     if (visible.isEmpty()) item(key = "empty") { EmptyState("search", "No settings match \"$search\"", top = 60.dp) }
                     visible.forEach { (g, hits) ->
                         item(key = "h:${g.id}") { SectionHeader(g.icon, g.title) }
-                        itemsIndexed(hits, key = { _, p -> "${g.id}:${p.heading}:${p.row.label}" }) { i, p ->
+                        itemsIndexed(hits, key = { _, p -> "${g.id}:${p.heading}:${if (p.row.header) "#" else ""}${p.row.label}" }) { i, p ->
                             Box(Modifier.animateItem().segment(i, hits.size)) {
                                 Item(g.icon, p.row.label, p.heading, onClick = { focusManager.clearFocus(); found = p.heading to p.row.label; openId = g.id }, trailing = { Sym("chevron_right", 22f, ui.cs.onSurfaceVariant) })
                             }
@@ -111,7 +111,8 @@ fun SettingsView(vm: WeatherViewModel) {
                 found = null
             }
             LazyColumn(Modifier.fillMaxSize(), state = pageList, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = top, bottom = sheetPillSpace())) {
-                itemsIndexed(placed, key = { _, p -> "${page.id}:${p.heading}:${p.row.label}" }) { i, p ->
+                // (a heading marked apart from its rows: one named as a row under it, "Source" over Source, made the same key and crashed)
+                itemsIndexed(placed, key = { _, p -> "${page.id}:${p.heading}:${if (p.row.header) "#" else ""}${p.row.label}" }) { i, p ->
                     if (p.row.header) SectionHeader(null, p.row.label)
                     else Box(Modifier.segment(p.index, p.count).then(
                         if (i == target) Modifier.drawWithContent { drawContent(); drawRect(ui.cs.primary.copy(alpha = 0.18f * flash.value)) } else Modifier,

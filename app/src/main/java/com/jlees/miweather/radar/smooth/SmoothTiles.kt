@@ -25,7 +25,7 @@ private val scratch = ThreadLocal<Scratch>()
 internal object SmoothTiles {
     /** A tile rounded off, and which of its eight neighbours it was made with ([had]: a bit each, row by row). */
     private class Entry(val bytes: ByteArray, val had: Int)
-    private val kept = object : LruCache<String, Entry>(32 shl 20) {
+    private val kept = object : LruCache<String, Entry>(com.jlees.miweather.radar.heapShare(0.1, 32L shl 20)) {
         override fun sizeOf(key: String, value: Entry) = if (isClearTile(value.bytes)) key.length * 2 + 64 else value.bytes.size
     }
 
@@ -51,27 +51,47 @@ internal object SmoothTiles {
         for (dj in -1..1) for (di in -1..1) if ((di != 0 || dj != 0) && at(di, dj) != null) have = have or (1 shl ((dj + 1) * 3 + di + 1))
         kept.get(key)?.let { if (it.had and have == have) return it.bytes }
         // the tile and [pad] of each neighbour around it, as numbers (nothing where a neighbour's missing); clear all over:
-        // a clear tile
-        val pad = 6 * r; val w = size + 2 * pad
+        // a clear tile. A big tile (RainViewer's 512) is worked out a quarter at a time, each with its own margin: the
+        // same sums (a pixel only reaches [pad] around it), in arrays a quarter the size (a 512 tile's were about 7.7 MB
+        // a thread, held by up to four, found 2026-12-06)
+        val pad = 6 * r
+        val parts = if (size > 256) 2 else 1
+        val part = size / parts; val w = part + 2 * pad
         // (the largest kept, only its first w² cells used: NEXRAD's and HRRR's reaches in one build made them anew at each switch)
         val s = scratch.get()?.takeIf { it.n >= w * w } ?: Scratch(w * w).also { scratch.set(it) }
         val f = s.f
-        f.fill(0f, 0, w * w)
-        var any = false
-        for (dj in -1..1) for (di in -1..1) {
-            val t = at(di, dj) ?: continue
-            if (t === clearTile(size)) continue
-            // (the part of [t] inside the margin: its pixels x0 ≤ x < x1, y0 ≤ y < y1)
-            val x0 = if (di < 0) size - pad else 0; val x1 = if (di > 0) pad else size
-            val y0 = if (dj < 0) size - pad else 0; val y1 = if (dj > 0) pad else size
-            for (y in y0 until y1) {
-                var from = y * size + x0; var to = (y + dj * size + pad) * w + x0 + di * size + pad
-                for (x in x0 until x1) { val v = t[from++].toInt() and 0xFF; if (v != 0) { f[to] = v.toFloat(); any = true }; to++ }
+        val clear = clearTile(size)
+        var out: ByteArray? = null
+        val piece = if (parts == 1) null else ByteArray(part * part)
+        for (qy in 0 until parts) for (qx in 0 until parts) {
+            f.fill(0f, 0, w * w)
+            var any = false
+            // (the window's top left in the 3 × 3 tiles' pixels, the tile itself starting at [size], [size])
+            val ox = size + qx * part - pad; val oy = size + qy * part - pad
+            for (dj in -1..1) for (di in -1..1) {
+                val t = at(di, dj) ?: continue
+                if (t === clear) continue
+                // (the part of [t] inside the window: its pixels x0 ≤ x < x1, y0 ≤ y < y1)
+                val tx = (di + 1) * size; val ty = (dj + 1) * size
+                val x0 = maxOf(0, ox - tx); val x1 = minOf(size, ox + w - tx)
+                val y0 = maxOf(0, oy - ty); val y1 = minOf(size, oy + w - ty)
+                if (x0 >= x1 || y0 >= y1) continue
+                for (y in y0 until y1) {
+                    var from = y * size + x0; var to = (ty + y - oy) * w + tx + x0 - ox
+                    for (x in x0 until x1) { val v = t[from++].toInt() and 0xFF; if (v != 0) { f[to] = v.toFloat(); any = true }; to++ }
+                }
+            }
+            if (!any) continue
+            val o = out ?: ByteArray(size * size).also { out = it }
+            if (piece == null) roundOffTile(s, w, size, r, inner, o)
+            else {
+                piece.fill(0); roundOffTile(s, w, part, r, inner, piece)
+                for (y in 0 until part) System.arraycopy(piece, y * part, o, (qy * part + y) * size + qx * part, part)
             }
         }
-        val out = if (!any) clearTile(size) else ByteArray(size * size).also { roundOffTile(s, w, size, r, inner, it) }
-        kept.put(key, Entry(out, have))
-        return out
+        val result = out ?: clear
+        kept.put(key, Entry(result, have))
+        return result
     }
 }
 

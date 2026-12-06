@@ -42,9 +42,11 @@
              (seconds on a slow phone, for a setting most never turn on): it's set up the first time a summary is asked
              for instead (WeatherNano) -->
         <provider android:name="com.google.mlkit.common.internal.MlKitInitProvider" android:authorities="${applicationId}.mlkitinitprovider" tools:node="remove" />
+        <!-- not exported: the launcher comes in through LaunchActivity, widgets and notifications by the app's own
+             PendingIntents, and the Add Place shortcut is started by the launcher as the app itself -->
         <activity
             android:name=".MainActivity"
-            android:exported="true"
+            android:exported="false"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"

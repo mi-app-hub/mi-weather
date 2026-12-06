@@ -20,8 +20,17 @@ import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.RequiresApi
-import kotlin.math.abs
 import kotlin.math.roundToInt
+
+/** [w] × [h] amounts (a byte each, row after row) as an alpha-only picture (never colour-managed). */
+fun alphaBitmap(w: Int, h: Int, bytes: ByteArray): android.graphics.Bitmap {
+    val b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ALPHA_8)
+    val rows = if (b.rowBytes == w) bytes else ByteArray(b.rowBytes * h).also { p -> // (rows padded: copied row by row)
+        for (r in 0 until h) System.arraycopy(bytes, r * w, p, r * b.rowBytes, w)
+    }
+    b.copyPixelsFromBuffer(java.nio.ByteBuffer.wrap(rows))
+    return b
+}
 
 /** Whether this phone can draw Smooth on the graphics chip: Android 13 and up. */
 @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
@@ -99,7 +108,7 @@ class GpuMorph(val blobs: RainBlobs) {
     private var rampShader: BitmapShader? = null
     private val area = RectF()
     /** How far the motion reaches (cells): the motion pictures' 0 … 1 span this either way. */
-    private val reach = (blobs.moveX + blobs.moveY).maxOf { m -> m.maxOfOrNull { abs(it) } ?: 0f }.coerceAtLeast(1f)
+    private val reach = blobs.reach // (worked out where the set was made, off the main thread)
 
     private fun linear(b: Bitmap, mode: Shader.TileMode = Shader.TileMode.CLAMP) = BitmapShader(b, mode, mode).apply { filterMode = BitmapShader.FILTER_MODE_LINEAR }
 

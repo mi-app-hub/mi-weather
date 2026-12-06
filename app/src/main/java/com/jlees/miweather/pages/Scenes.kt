@@ -5,9 +5,6 @@
 // redraws without recomposing.
 package com.jlees.miweather.pages
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -71,7 +68,12 @@ fun Modifier.touchAlong(key: Any?, at: androidx.compose.ui.input.pointer.Pointer
         }
         .pointerInput(key) {
             // (a press cut short by the drag leaves it be; one cut short by the page scrolling lets go)
-            detectTapGestures(onPress = { at(it.x); val up = tryAwaitRelease(); if (up || !dragging) at(null) })
+            // (only once it's held a moment: a scroll that started on the chart picked an hour, and the graphic swung there
+            // and back; a press let go or taken by the page within it picks nothing)
+            detectTapGestures(onPress = { o ->
+                if (kotlinx.coroutines.withTimeoutOrNull(100) { tryAwaitRelease() } != null) return@detectTapGestures
+                at(o.x); val up = tryAwaitRelease(); if (up || !dragging) at(null)
+            })
         }
 }
 
@@ -79,16 +81,14 @@ fun Modifier.touchAlong(key: Any?, at: androidx.compose.ui.input.pointer.Pointer
 @Composable
 fun glided(v: Double): Double = androidx.compose.animation.core.animateFloatAsState(v.toFloat(), Motion.fastSpatial(), label = "glide").value.toDouble()
 
-/** A slow loop 0 … 1 while it's on screen with animations on (Humidity's wave); still at 0 otherwise. */
+/**
+ * A slow loop 0 … 1 every [periodS] seconds while it's on screen with animations on (Humidity's wave); still at 0
+ * otherwise. 30 times a second, as everything that only drifts (it ran at the screen's own rate, up to 120).
+ */
 @Composable
-private fun rememberLoop(periodMs: Int): () -> Float {
-    val moving = onScreen() && !animationsOff()
-    val t = remember { Animatable(0f) }
-    LaunchedEffect(moving) {
-        if (!moving) return@LaunchedEffect
-        while (true) { t.animateTo(1f, tween(((1f - t.value) * periodMs).toInt().coerceAtLeast(1), easing = LinearEasing)); t.snapTo(0f) }
-    }
-    return { t.value }
+private fun rememberLoop(periodS: Float): () -> Float {
+    val t = com.jlees.miweather.home.rememberSeconds(onScreen() && !animationsOff() && !LocalPagesCovered.current, 30)
+    return { (t() / periodS) % 1f }
 }
 
 /**
@@ -98,14 +98,16 @@ private fun rememberLoop(periodMs: Int): () -> Float {
 @Composable
 fun WaterHeader(humidity: Double, progress: () -> Float, content: @Composable ColumnScope.() -> Unit) {
     val water = LocalUi.current.cs.tertiary
-    val wave = rememberLoop(7000)
+    // (gliding to a picked hour, read only while drawing: a drag along the chart redraws the water, recomposing nothing)
+    val glide = androidx.compose.animation.core.animateFloatAsState(humidity.toFloat(), Motion.fastSpatial(), label = "water")
+    val wave = rememberLoop(7f)
     Box(
         Modifier.fillMaxWidth().scenePanel().heightIn(min = 220.dp).drawWithCache {
             // (its two paths made once and redrawn each frame of the wave, not made anew every frame)
             val back = Path(); val front = Path()
             val amp = 5.dp.toPx(); val length = size.width / 1.3f
             onDrawBehind {
-                val level = size.height * (1f - (humidity / 100).toFloat() * progress())
+                val level = size.height * (1f - glide.value / 100 * progress())
                 fun Path.surface(shift: Float) = apply {
                     reset(); moveTo(0f, size.height)
                     var x = 0f
@@ -212,9 +214,11 @@ fun FogTerrain(meters: Double, progress: () -> Float, content: @Composable Colum
     val sky = if (ui.isDark) cs.surfaceContainerHigh else androidx.compose.ui.graphics.lerp(cs.primaryContainer, cs.surfaceContainerLowest, 0.3f)
     // (the farthest ridge paled toward the sky, never all the way: on a clear day it still stands out from the fog)
     val far = androidx.compose.ui.graphics.lerp(near, sky, 0.6f)
-    val km = (meters / 1000).coerceAtLeast(0.05)
+    // (gliding to a picked hour, read only while drawing: a drag along the chart redraws the terrain, recomposing nothing)
+    val glide = androidx.compose.animation.core.animateFloatAsState(meters.toFloat(), Motion.fastSpatial(), label = "fog")
     Column(Modifier.fillMaxWidth().scenePanel()) {
         Canvas(Modifier.fillMaxWidth().height(170.dp).clearAndSetSemantics { }) {
+            val km = (glide.value / 1000.0).coerceAtLeast(0.05)
             val w = size.width; val h = size.height
             // how far into the fog a ridge [d] km away is: none close in, all of it past how far you can see
             // (a ridge right at that distance is still faintly there: it's gone a little beyond)

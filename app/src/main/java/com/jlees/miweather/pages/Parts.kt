@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,8 +67,9 @@ fun SkeletonRows(count: Int = 5) {
 
 /** Nothing fetched and nothing saved: says so plainly, with Try Again. */
 @Composable
-fun Unreachable(source: String = "Open-Meteo", host: String = "api.open-meteo.com", retry: () -> Unit) {
+fun Unreachable(retry: () -> Unit) {
     val ui = LocalUi.current
+    val source = "Open-Meteo"; val host = com.jlees.miweather.weather.OPEN_METEO_HOST
     // turned away for too many requests (Open-Meteo's free daily limit, counted per network): said, so it isn't taken
     // for no connection
     val limited = com.jlees.miweather.weather.Http.limited(host)
@@ -90,10 +92,9 @@ internal fun h24() = android.text.format.DateFormat.is24HourFormat(androidx.comp
 
 /** A label and its value on one line ("Gusts · 32 mph"), with an optional note under the value. */
 @Composable
-fun InfoRow(label: String, value: String, note: String? = null, icon: String? = null) {
+fun InfoRow(label: String, value: String, note: String? = null) {
     val ui = LocalUi.current
     Row(Modifier.fillMaxWidth().listRow().padding(horizontal = 15.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) Sym(icon, 20f, ui.cs.onSurfaceVariant, Modifier.padding(end = 12.dp))
         Txt(label, 14f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 2)
         Column(Modifier.padding(start = 12.dp).widthIn(max = 240.dp), horizontalAlignment = Alignment.End) {
             if (value.isNotEmpty()) Txt(value, 14f, ui.cs.onSurface, ui.bold, align = TextAlign.End, maxLines = 3)
@@ -183,7 +184,8 @@ fun ChipButton(label: String, on: Boolean, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     Box(
         // (TalkBack: a tab, said as selected when it's the one showing)
-        Modifier.pressScale(press).height(40.dp).clip(CircleShape).background(bg).touchable(source = press, onClick = onClick)
+        // (40 dp to see, 48 to touch)
+        Modifier.minimumInteractiveComponentSize().pressScale(press).height(40.dp).clip(CircleShape).background(bg).touchable(source = press, onClick = onClick)
             .semantics { role = androidx.compose.ui.semantics.Role.Tab; selected = on }.padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) { Txt(label, 14f, if (on) ui.cs.onPrimaryContainer else ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1) }
@@ -231,15 +233,18 @@ fun Chart(
     val label = ui.cs.onSurfaceVariant
     val tipBg = ui.cs.inverseSurface; val tipFg = ui.cs.inverseOnSurface
     val measurer = rememberTextMeasurer()
-    val style = TextStyle(color = label, fontSize = 11.sp, fontFamily = ui.font)
-    val tipStyle = TextStyle(color = tipFg, fontSize = 12.sp, fontFamily = ui.font, fontWeight = ui.bold)
+    // (at the app's Font Size, as the rest of the page's words, with the labels' gutter as wide as they need: "1013"
+    // ran into the plot at large text)
+    val style = TextStyle(color = label, fontSize = (11 * ui.fontScale).sp, fontFamily = ui.font)
+    val tipStyle = TextStyle(color = tipFg, fontSize = (12 * ui.fontScale).sp, fontFamily = ui.font, fontWeight = ui.bold)
+    val gutter = spWidth(44)
     var touch by remember(points) { mutableStateOf<Float?>(null) }
-    // (the point under [x] told to the page, as the drawing finds it below: the plot starts 44dp in)
+    // (the point under [x] told to the page, as the drawing finds it below: the plot starts a gutter in, as wide as the labels' text)
     val latestPick = rememberUpdatedState(onPick)
     fun androidx.compose.ui.input.pointer.PointerInputScope.pick(x: Float?) {
         val report = latestPick.value ?: return
         if (x == null) return report(null)
-        val left = 44.dp.toPx(); val t0 = points.first().t; val t1 = points.last().t
+        val left = gutter.toPx(); val t0 = points.first().t; val t1 = points.last().t
         val t = t0 + ((x - left) / (size.width - left).coerceAtLeast(1f)).coerceIn(0f, 1f) * (t1 - t0)
         report(points.minByOrNull { kotlin.math.abs(it.t - t) }?.t)
     }
@@ -250,7 +255,7 @@ fun Chart(
         modifier.fillMaxWidth().height(170.dp).listInset().semantics { contentDescription = said }
             .touchAlong(points) { x -> touch = x; pick(x) },
     ) {
-        val left = 44.dp.toPx(); val top = 8.dp.toPx(); val bottom = size.height - 18.dp.toPx()
+        val left = gutter.toPx(); val top = 8.dp.toPx(); val bottom = size.height - 18.dp.toPx()
         val w = size.width - left; val h = bottom - top
         val t0 = points.first().t; val t1 = points.last().t
         fun x(t: Long) = left + w * (t - t0) / (t1 - t0).coerceAtLeast(1).toFloat()

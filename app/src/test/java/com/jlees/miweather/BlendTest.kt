@@ -75,6 +75,36 @@ class BlendTest {
         assertNull(forecastFrom(emptyList(), ZoneOffset.UTC, 0.0, 0.0, now, false))
     }
 
+    @Test fun theBlendIsTheMedianNotTheMean() {
+        // uneven offsets tell them apart: MET +1°, the NWS +5° → the middle is +1 (the mean would be +2); rain chances
+        // 20 / 30 / 90 → 30 (the mean 47, the most 90); a MET six-hour step at the same hour isn't averaged in
+        val om = OpenMeteo.parseForecast(res("forecast.json"), FIXTURE_FETCHED_MS)
+        val h = om.hours[30]
+        val met = listOf(PointHour(h.time, h.temp + 1, pop = 30, wind = h.wind), PointHour(h.time, h.temp + 40, pop = 100, wind = h.wind, span = 6))
+        val nws = listOf(PointHour(h.time, h.temp + 5, pop = 90, wind = h.wind))
+        val b = blendForecast(om.copy(hours = om.hours.map { if (it.time == h.time) it.copy(pop = 20) else it }), listOf(MET_NORWAY to met, NWS_NAME to nws))
+        val bh = b.hours.first { it.time == h.time }
+        assertEquals(h.temp + 1, bh.temp, 1e-9); assertEquals(30, bh.pop)
+    }
+
+    @Test fun theOthersAreUsedWhileFresh() {
+        val now = 10L * 365 * 24 * 3_600_000
+        val pts = listOf(PointHour(now / 1000, 5.0))
+        assertEquals(listOf(MET_NORWAY), OtherForecasts(metAt = now - 3_600_000, met = pts).usable(now).map { it.first })
+        // 12 hours old, or nothing in it: not used
+        assertTrue(OtherForecasts(metAt = now - 12 * 3_600_000, met = pts).usable(now).isEmpty())
+        assertTrue(OtherForecasts(metAt = now).usable(now).isEmpty())
+    }
+
+    @Test fun anEveningStepsSixHoursDontReachIntoToday() {
+        // hourly steps carry MET's next six hours' max and min too: 21:00's run to 03:00 tomorrow, so its -9° is
+        // tomorrow's low, not today's
+        val day = java.time.Instant.parse("2026-12-02T00:00:00Z").epochSecond
+        val pts = (12..23).map { h -> PointHour(day + h * 3600L, 4.0, pop = 0, wind = 5.0, max6 = if (h == 21) 6.0 else 4.0, min6 = if (h == 21) -9.0 else 4.0) }
+        val f = forecastFrom(listOf(MET_NORWAY to pts), ZoneOffset.UTC, 59.91, 10.75, (day + 12 * 3600) * 1000, blended = false)!!
+        assertEquals(4.0, f.days[0].lo, 0.0); assertEquals(4.0, f.days[0].hi, 0.0)
+    }
+
     @Test fun theCreditSaysWhoseForecastItIs() {
         val om = OpenMeteo.parseForecast(res("forecast.json"), FIXTURE_FETCHED_MS)
         assertEquals("Weather data by Open-Meteo.com", forecastCredit(om))

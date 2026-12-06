@@ -178,6 +178,27 @@ class SourcesTest {
         // ended: not found
         assertNull(com.jlees.miweather.radar.warningAt(ws, t.expires!! + 60, com.jlees.miweather.radar.worldX(lon), com.jlees.miweather.radar.worldY(lat)))
     }
+
+    @Test fun coordinatesAreSentRoundedAndInDots() {
+        // the privacy rule: two decimals (about a kilometre), never the phone's own locale ("40,71" in Germany)
+        assertEquals("40.71", coord(40.7128)); assertEquals("-74.01", coord(-74.006))
+        val was = java.util.Locale.getDefault()
+        try { java.util.Locale.setDefault(java.util.Locale.GERMANY); assertEquals("40.71", coord(40.7128)) } finally { java.util.Locale.setDefault(was) }
+    }
+
+    @Test fun testsAndExercisesArentShown() {
+        // NWS's "Test" and "Exercise" messages: never shown, never notified (alerts and the radar's warnings both)
+        fun asTest(json: String) = json.replace("\"status\": \"Actual\"", "\"status\": \"Test\"").replace("\"status\":\"Actual\"", "\"status\":\"Test\"")
+        val alerts = res("nws.json"); val map = res("nws_map_warnings.json")
+        assertTrue(Nws.parseAlerts(alerts).isNotEmpty() && Nws.parseMapWarnings(map).isNotEmpty())
+        assertTrue(Nws.parseAlerts(asTest(alerts)).isEmpty()); assertTrue(Nws.parseMapWarnings(asTest(map)).isEmpty())
+    }
+
+    @Test fun unitTestsNeverReachAServer() {
+        // a test calling a real fetch by mistake is refused before anything's sent
+        assertTrue(inUnitTests)
+        assertThrows(java.io.IOException::class.java) { Http.bytes("https://api.open-meteo.com/v1/forecast", "application/json") }
+    }
 }
 
 /** When forecast.json was fetched (its own current time): parsed as of then, so the time-zone check sees that day's rules. */

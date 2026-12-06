@@ -9,6 +9,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
 import com.jlees.miweather.Page
 import com.jlees.miweather.WeatherViewModel
 import com.jlees.miweather.ui.common.*
@@ -98,7 +101,7 @@ fun AlertsPage(vm: WeatherViewModel, id: String) {
         else if (list.isEmpty()) item { EmptyState("check", "No Alerts in Force") }
         items(list, key = { it.id }) { a ->
             Row(Modifier.fillMaxWidth().listRow().touchable { vm.open(Page.AlertPage(id, a.id)) }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                RowIconTile(color = severityColor(a.severity).copy(alpha = 0.2f)) { Sym("warning", 22f, severityColor(a.severity)) }
+                RowIconTile(color = severityColor(a.severity).copy(alpha = 0.2f)) { Sym(kindSymbol(alertKind(a.event, a.headline + " " + a.description)), 22f, severityColor(a.severity)) }
                 Column(Modifier.weight(1f)) {
                     Txt(a.event, 16f, ui.cs.onSurface, ui.bold, maxLines = 2)
                     Txt(listOfNotNull(a.severity.takeIf { it.isNotBlank() && it != "Unknown" }, untilText(a, offset, h24)).joinToString(" · "), 12f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 2)
@@ -109,6 +112,19 @@ fun AlertsPage(vm: WeatherViewModel, id: String) {
         if (p.usAlerts) item { Explain("Warnings, watches and advisories from the US National Weather Service for ${p.name}, checked each time you open the app" + if (p.here) ", and every half hour in the background with Settings › Notifications › Severe Weather on." else ". Severe Weather notifications are for where you are (My Location).") }
     }
 }
+
+/** An alert's symbol, by what it's about. */
+private fun kindSymbol(k: AlertKind) = when (k) {
+    AlertKind.STORM -> "thunderstorm"; AlertKind.WIND, AlertKind.TORNADO, AlertKind.HURRICANE -> "air"; AlertKind.FLOOD -> "water_drop"
+    AlertKind.SURF, AlertKind.MARINE -> "rainy"; AlertKind.HEAT -> "clear_day"; AlertKind.SNOW, AlertKind.BLIZZARD, AlertKind.AVALANCHE -> "snowing_heavy"
+    AlertKind.ICE -> "weather_mix"; AlertKind.COLD -> "thermostat"; AlertKind.FOG, AlertKind.DUST, AlertKind.SMOKE, AlertKind.VOLCANO -> "foggy"
+    AlertKind.FIRE, AlertKind.EARTHQUAKE, AlertKind.CIVIL, AlertKind.OTHER -> "warning"
+}
+
+/** A label on an alert's scene: white on a dark glass. */
+@Composable
+private fun SceneChip(text: String) = Txt(text, 12f, Color.White, LocalUi.current.bold,
+    Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.35f)).padding(horizontal = 10.dp, vertical = 4.dp), maxLines = 1)
 
 @Composable
 private fun severityColor(s: String) = LocalUi.current.cs.let { if (s == "Extreme" || s == "Severe") it.error else if (s == "Moderate") it.tertiary else it.primary }
@@ -129,23 +145,42 @@ fun AlertPage(vm: WeatherViewModel, id: String, alertId: String) {
     val h24 = h24()
     PageList {
         if (a == null) { item { EmptyState("check", "This Alert Has Ended") }; return@PageList }
+        // dressed for what it warns of (the user's ask, 2026-12-06): its weather moving behind its name (AlertScene.kt)
+        val kind = alertKind(a.event, a.headline + " " + a.description)
         item {
-            Column(Modifier.listInset().padding(start = 4.dp, top = 8.dp, bottom = 8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (a.severity.isNotBlank()) Badge(a.severity, severityColor(a.severity), "warning")
-                    if (a.urgency.isNotBlank() && a.urgency != "Unknown") Badge(a.urgency, ui.cs.onSurfaceVariant)
+            // (at least 260 dp: at the largest text its words grew past it, and the chips were cut off at the top)
+            Box(Modifier.fillMaxWidth().listInset().heightIn(min = 260.dp).clip(RoundedCornerShape(ui.radius.coerceAtMost(28).dp))) {
+                AlertScene(kind, Modifier.matchParentSize())
+                Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (a.severity.isNotBlank() && a.severity != "Unknown") SceneChip(a.severity)
+                        if (a.urgency.isNotBlank() && a.urgency != "Unknown") SceneChip(a.urgency)
+                    }
+                    Txt(a.event, 30f, Color.White, ui.extrabold, Modifier.padding(top = 10.dp), maxLines = 2, lineHeight = 34f)
+                    untilText(a, offset, h24)?.let { Txt(it, 15f, Color.White.copy(alpha = 0.85f), ui.semibold, Modifier.padding(top = 4.dp)) }
                 }
-                if (a.headline.isNotBlank()) Txt(a.headline, 16f, ui.cs.onSurface, ui.bold, Modifier.padding(top = 12.dp), lineHeight = 22f)
             }
         }
+        // what it's about first, in a line; then where, and what it says in full
+        item { Heading("In Short") }
+        item { Txt(alertSummary(a.description, a.headline), 17f, ui.cs.onSurface, ui.semibold, Modifier.fillMaxWidth().listInset().padding(horizontal = 4.dp), lineHeight = 24f) }
         val today = dateAt(System.currentTimeMillis() / 1000, offset)
         fun at(t: Long) = "${dayLabel(dateAt(t, offset), today)} ${clock(t, offset, h24)}"
         a.onset?.let { item { InfoRow("Starts", at(it)) } }
         (a.ends ?: a.expires)?.let { item { InfoRow("Ends", at(it)) } }
         if (a.certainty.isNotBlank()) item { InfoRow("Certainty", a.certainty) }
-        // (every area, in full: a long list of counties ended in "…" in a row)
-        if (a.area.isNotBlank()) { item { Heading("Areas") }; item { AlertText(a.area) } }
-        if (a.description.isNotBlank()) { item { Heading("What's Happening") }; item { AlertText(a.description) } }
+        // (every area, in full, one each)
+        val areas = alertAreas(a.area)
+        if (areas.isNotEmpty()) {
+            item { Heading("Where") }
+            item {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                FlowRow(Modifier.fillMaxWidth().listInset().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    areas.forEach { Badge(it, ui.cs.onSurfaceVariant, "location_on") }
+                }
+            }
+        }
+        if (a.description.isNotBlank()) { item { Heading("The Statement") }; item { AlertText(a.description) } }
         if (a.instruction.isNotBlank()) { item { Heading("What to Do") }; item { AlertText(a.instruction) } }
         item { Explain("Issued by ${a.sender.ifBlank { "the National Weather Service" }}.") }
     }

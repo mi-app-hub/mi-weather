@@ -6,7 +6,7 @@ package com.jlees.miweather.weather
 /** A service the app talks to, how much of its limit is used ([share], 0 … 1; null: no set limit), and in words (equal when unchanged, so a ring redraws only when it moves). */
 data class ApiUse(val name: String, val share: Float?, val used: String, val about: String) {
     /** What the ring shows, said plainly: a share of a limit, or (no set limit) how many requests this phone has made. */
-    val meaning: String get() = if (share == null) "The number in the ring, ${used.substringBefore(' ')}, is how many requests this phone has made to $name today (counted since the app last started). It has no set limit, so there's no share of one to show."
+    val meaning: String get() = if (share == null) "The number in the ring, ${used.substringBefore(' ')}, is how many requests this phone has made to $name in the last 24 hours (counted since the app last started). It has no set limit, so there's no share of one to show."
         else "The ring is how much of $name's limit is in use: $used (${(share * 100).toInt()}%)."
 }
 
@@ -47,7 +47,7 @@ object ApiUses {
 
     fun openMeteo() = ApiUse(
         OPEN_METEO, OpenMeteoUse.share(),
-        "${"%,d".format(OpenMeteoUse.used(OpenMeteoUse.DAY_MS).toInt())} of ${"%,d".format(OpenMeteoUse.PER_DAY)} today",
+        "${"%,d".format(OpenMeteoUse.used(OpenMeteoUse.DAY_MS).toInt())} of ${"%,d".format(OpenMeteoUse.PER_DAY)} in 24 hours",
         "The forecast, air quality and place search come from Open-Meteo, which lets each network (your Wi-Fi, or your phone's mobile " +
             "data) make 10,000 calls a day, 5,000 an hour and 600 a minute, counting big requests as several. The ring shows the most of " +
             "those this phone has used. A forecast refresh counts about 5.5, and the app refreshes at most every 15 minutes. Other phones " +
@@ -65,20 +65,20 @@ object ApiUses {
     }
 
     fun metNorway() = ApiUse(
-        MET_NORWAY, null, "${count(MET_NORWAY, OpenMeteoUse.DAY_MS)} today",
+        MET_NORWAY, null, "${count(MET_NORWAY, OpenMeteoUse.DAY_MS)} in 24 hours",
         "Blend averages in MET Norway's forecast, and it stands in when Open-Meteo can't be had. It has no set daily limit; its terms ask " +
             "apps to keep each forecast at least 3 hours outside the Nordic countries, which the app does, so each place asks at most 8 times a day.",
     )
 
     fun nws() = ApiUse(
-        NWS_NAME, null, "${count(NWS_NAME, OpenMeteoUse.DAY_MS)} today",
+        NWS_NAME, null, "${count(NWS_NAME, OpenMeteoUse.DAY_MS)} in 24 hours",
         "US alerts, and with Blend the US hourly forecast, come from the National Weather Service. It has no set limit (fair use); the " +
             "app asks for alerts at most every 10 minutes and the forecast at most hourly, for US places only, and for the radar's " +
             "storm warnings at most every 2 minutes while it's open over the US.",
     )
 
     fun iowaState() = ApiUse(
-        IOWA_STATE, null, "${count(IOWA_STATE, OpenMeteoUse.DAY_MS)} today",
+        IOWA_STATE, null, "${count(IOWA_STATE, OpenMeteoUse.DAY_MS)} in 24 hours",
         "The radar's pictures (Settings › Radar › Source › NOAA, the default) come from Iowa State University's Iowa Environmental " +
             "Mesonet: NOAA's NEXRAD radar and HRRR forecast for the lower 48 states. It has no set limit, but it's a university's server " +
             "and asks apps to be gentle, so the radar asks only for what's on screen, and nothing outside the lower 48. Rain Arrival and " +
@@ -98,7 +98,7 @@ object ApiUses {
     const val NOAA_GFS = "NOAA GFS"
 
     fun noaaGfs() = ApiUse(
-        NOAA_GFS, null, "${count(NOAA_GFS, OpenMeteoUse.DAY_MS)} today",
+        NOAA_GFS, null, "${count(NOAA_GFS, OpenMeteoUse.DAY_MS)} in 24 hours",
         "The radar's forecast maps (wind, temperature, pressure) come from NOAA's GFS forecast, which NOAA " +
             "publishes on Amazon's open data, free, with no set limit. Each 3 hours of a map is the whole world's in a small piece or two, " +
             "so moving the map around asks for nothing more.",

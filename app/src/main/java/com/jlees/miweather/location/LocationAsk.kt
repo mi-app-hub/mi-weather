@@ -67,7 +67,7 @@ fun rememberBackgroundLocationAsk(vm: WeatherViewModel): ((onResult: (Boolean) -
             else ask(Ask(
                 "Allow Location All the Time?",
                 "So My Location stays where you are while mi. Weather is closed, for the widget and your notifications. " +
-                    "It's still rounded to about a kilometer and never leaves your phone otherwise." +
+                    "It's still rounded to about a kilometer, and only sent to the weather services for your forecast." +
                     if (android.os.Build.VERSION.SDK_INT >= 30) " Android will open its settings: choose Allow all the time." else "",
                 "Allow", cancel = "Not Now",
                 // (Not Now: no location all the time, said so, so a notification switch goes by My Location's last fix)

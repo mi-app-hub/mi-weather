@@ -190,13 +190,17 @@ fun RainBars(hours: List<Hour>, progress: () -> Float, modifier: Modifier, lit: 
     Canvas(modifier) {
         if (hours.isEmpty()) return@Canvas
         val slot = size.width / hours.size; val w = slot * 0.6f; val r = CornerRadius(w / 2)
+        // (the chances against the likeliest hour shown, at least 50%: against 100%, a day of 20–30% drew stubs)
+        val top = maxOf(hours.maxOf { it.pop }, 50) / 100f
         hours.forEachIndexed { i, h ->
             val x = i * slot + (slot - w) / 2
             val dim = if (lit != null && lit != i) 0.4f else 1f
-            val chance = (h.pop / 100f).coerceAtLeast(0.04f) * size.height * progress()
+            // (a chance that's there at all reads as more than a stub: at least a tenth of the height)
+            val chance = (h.pop / 100f / top).coerceIn(0.1f, 1f) * size.height * progress()
             drawRoundRect(water.copy(alpha = 0.3f * dim), Offset(x, size.height - chance), Size(w, chance), r)
-            // the amount on a scale where 4 mm in an hour is heavy rain
-            val amount = (h.precip / 4).toFloat().coerceIn(0f, 1f) * size.height * progress()
+            // the amount on a scale where 4 mm in an hour is heavy rain, eased (a square root) so light rain shows: a straight
+            // scale drew a millimetre a quarter high and a trace not at all (the user's ask, 2026-12-06)
+            val amount = kotlin.math.sqrt((h.precip / 4).coerceIn(0.0, 1.0)).toFloat() * size.height * progress()
             if (amount > 0.5f) drawRoundRect(water.copy(alpha = dim), Offset(x, size.height - amount), Size(w, amount), r)
         }
     }
@@ -430,7 +434,7 @@ internal fun PollenCard(pollen: Map<String, Double>, modifier: Modifier, onClick
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         top.forEach { (type, level) ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt(type, 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(64.dp), maxLines = 1)
+                Txt(type, 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(spWidth(64)), maxLines = 1)
                 LevelBar(level.step, 4, POLLEN_COLORS[level.step.coerceIn(0, 4)], g.progress, Modifier.weight(1f).height(8.dp))
             }
         }

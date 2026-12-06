@@ -94,13 +94,18 @@ fun Walkthrough(vm: WeatherViewModel) {
     val lit = remember { mutableStateListOf<Task>() }
     fun finish() = vm.updateSettings { copy(walkthroughSeen = true) }
     fun advance() { if (at < steps.lastIndex) { at++; stepDone = false; lit.clear() } }
-    fun complete() {
-        if (stepDone) return
+    // ([forAt]: the step it was begun on; done late, after Next moved on, it would have finished the next step untried)
+    fun complete(forAt: Int = at) {
+        if (stepDone || forAt != at) return
         stepDone = true; haptics?.tick()
         // on to the next step after a moment, unless Next has moved on meanwhile (by its place: live state)
         val done = at
         scope.launch { delay(900); if (at == done) advance() }
     }
+    // (a tick as a swipe crosses the point it opens or closes at, both ways, as the app's own swipes give)
+    val swiped = remember { floatArrayOf(0f) }
+    // ([at]: where letting go acts, the sheets' SWIPE_OPEN_AT, the radar's close its own; each swipe starts from 0, onStart)
+    fun tickAt(p: Float, at: Float = SWIPE_OPEN_AT) { if ((p >= at) != (swiped[0] >= at)) haptics?.tick(); swiped[0] = p }
     fun rowsDone() = step.chips.filterNot { it.leaves }.all { it in lit }
     fun light(t: Task) {
         if (t !in step.chips || t in lit) return
@@ -154,7 +159,7 @@ fun Walkthrough(vm: WeatherViewModel) {
                             shift.animateTo(0f, Motion.spatial()); complete()
                         } else shift.animateTo(0f, Motion.spatial())
                     }
-                    if (step == Step.REFRESH) { if (pull >= 80f) scope.launch { refreshing = true; pull = 0f; delay(900); refreshing = false; complete() } else pull = 0f }
+                    if (step == Step.REFRESH) { if (pull >= 80f) { val was = at; scope.launch { refreshing = true; pull = 0f; delay(900); refreshing = false; complete(was) } } else pull = 0f }
                 },
             ),
             cardDrag = { k ->
@@ -185,11 +190,13 @@ fun Walkthrough(vm: WeatherViewModel) {
             Box(
                 Modifier.onGloballyPositioned { barRect = it.boundsInRoot() }
                     .pillLongPress(step == Step.SEARCH) {
-                        scope.launch { search.animateTo(1f, Motion.noBounce()); complete(); delay(800); search.animateTo(0f, Motion.exit(200)) }
+                        val was = at
+                        scope.launch { search.animateTo(1f, Motion.noBounce()); complete(was); delay(800); search.animateTo(0f, Motion.exit(200)) }
                     }
                     .panGesture(
                         enabled = step.sheet != null,
-                        onMove = { x, y -> step.sheet?.let { sh -> scope.launch { sheetP.snapTo(pullIn(sh, x, y).coerceIn(0f, 1f)) } } },
+                        onStart = { swiped[0] = 0f },
+                        onMove = { x, y -> step.sheet?.let { sh -> val p = pullIn(sh, x, y).coerceIn(0f, 1f); tickAt(p); scope.launch { sheetP.snapTo(p) } } },
                         onRelease = { x, y, vx, vy ->
                             val sh = step.sheet ?: return@panGesture
                             val p = pullIn(sh, x, y)
@@ -217,7 +224,8 @@ fun Walkthrough(vm: WeatherViewModel) {
             sheet, sheetP.value, onPill = { sheetPillRect = it }, onRow = { rowRect = it }, onRemove = { light(Task.REMOVE) },
             pillSwipe = Modifier.panGesture(
                 enabled = true,
-                onMove = { x, y -> if (rowsDone()) scope.launch { sheetP.snapTo((1f - pullIn(sheet, -x, -y)).coerceIn(0f, 1f)) } },
+                onStart = { swiped[0] = 0f },
+                onMove = { x, y -> if (rowsDone()) { tickAt(pullIn(sheet, -x, -y).coerceIn(0f, 1f), if (sheet == GuideSheet.RADAR) com.jlees.miweather.radar.RADAR_CLOSE_DP / screenH else SWIPE_OPEN_AT); scope.launch { sheetP.snapTo((1f - pullIn(sheet, -x, -y)).coerceIn(0f, 1f)) } } },
                 onRelease = { x, y, vx, vy ->
                     if (!rowsDone()) return@panGesture
                     // (as the app closes each: the radar on its own short pull, the others as every sheet's Pill)
@@ -267,7 +275,7 @@ fun Walkthrough(vm: WeatherViewModel) {
         // ---- the caption: low, above the Pill, while the forecast's top is what to try (and a sheet is open, so its
         // header stays in view); at the top otherwise, out of the Pill's way
         val low = (sheetOpen && sheetP.value > 0.5f) || step == Step.NEXT || step == Step.REFRESH || step == Step.DONE
-        val bias by animateFloatAsState(if (low) 1f else -1f, spring(0.85f, 300f), label = "caption")
+        val bias by animateFloatAsState(if (low) 1f else -1f, Motion.spatial(), label = "caption")
         Box(Modifier.fillMaxSize().zIndex(9f).windowInsetsPadding(WindowInsets.systemBars).padding(top = 8.dp, bottom = 96.dp)) {
             Column(
                 Modifier.align(BiasAlignment(0f, bias)).padding(horizontal = 16.dp).widthIn(max = COMFORTABLE_WIDTH.dp).fillMaxWidth()

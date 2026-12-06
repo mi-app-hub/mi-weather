@@ -14,14 +14,12 @@ import androidx.compose.runtime.getValue
 import kotlin.math.abs
 
 /**
- * PanResponder-like gesture: claims after [slop] dp of movement in any direction (Initial pass so it wins over
- * the text field), reports cumulative dx/dy in dp and release velocity in dp/ms.
+ * PanResponder-like gesture: claims after the touch slop in any direction (Initial pass so it wins over the text
+ * field), reports cumulative dx/dy in dp and release velocity in dp/ms.
  */
 @androidx.compose.runtime.Composable
 fun Modifier.panGesture(
     enabled: Boolean,
-    slopDp: Float? = null,
-    claimImmediately: Boolean = false,
     onStart: () -> Unit = {},
     onMove: (Float, Float) -> Unit,
     onRelease: (Float, Float, Float, Float) -> Unit,
@@ -31,7 +29,7 @@ fun Modifier.panGesture(
     // touch went stale (the home Pill's swipe kept the screen's size from before a rotation; found 2026-12-05)
     val start by rememberUpdatedState(onStart); val move by rememberUpdatedState(onMove)
     val release by rememberUpdatedState(onRelease); val tap by rememberUpdatedState(onTap)
-    return if (!enabled) this else pointerInput(enabled, claimImmediately) {
+    return if (!enabled) this else pointerInput(enabled) {
     val dens = density
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -43,9 +41,8 @@ fun Modifier.panGesture(
         val origin = if (first != null) Offset(first.rawX, first.rawY) else null
         var total = Offset.Zero
         tracker.addPosition(down.uptimeMillis, total)
-        var claimed = claimImmediately
+        var claimed = false
         var released = false
-        if (claimed) { down.consume(); start() }
         try {
             while (true) {
                 val e = awaitPointerEvent(PointerEventPass.Initial)
@@ -62,7 +59,7 @@ fun Modifier.panGesture(
                     } else tap?.invoke()
                     break
                 }
-                val slop = slopDp?.let { it * dens } ?: viewConfiguration.touchSlop
+                val slop = viewConfiguration.touchSlop
                 if (!claimed && (abs(total.x) > slop || abs(total.y) > slop)) { claimed = true; start() }
                 if (claimed) { c.consume(); move(total.x / dens, total.y / dens) }
             }

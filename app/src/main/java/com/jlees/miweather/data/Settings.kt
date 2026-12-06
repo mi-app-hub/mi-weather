@@ -5,6 +5,7 @@ package com.jlees.miweather.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 
 /** A choice shown in Settings: its label there. */
 interface Choice { val label: String }
@@ -44,6 +45,8 @@ interface Choice { val label: String }
     @SerialName("noaa") NOAA("NOAA", snowApart = false, "radar", "The lower 48 states every 5 minutes, with 16 hours of forecast radar. Rain and snow as one"),
     @SerialName("rainviewer") RAINVIEWER("RainViewer", snowApart = true, "public", "Worldwide, the last 2 hours, rain and snow apart. Tighter limits"),
 }
+/** Where the radar's storm warnings show: every one in the lower 48, or only those near you (My Location). */
+@Serializable enum class WarningsWhere(override val label: String) : Choice { @SerialName("us") US("Across the US"), @SerialName("near") NEAR("Near Me") }
 /** How the radar's rain and snow look: the source's own pictures, or mi.'s shapes morphing from frame to frame. */
 @Serializable enum class RadarStyle(override val label: String) : Choice { @SerialName("original") ORIGINAL("Original"), @SerialName("smooth") SMOOTH("Smooth") }
 /** The colours of the radar's layers mi. draws (radar/Palettes.kt): built-in packs, or the app's own colours. */
@@ -86,7 +89,9 @@ data class Settings(
     val listStyle: ListStyle = ListStyle.TABLE,
     /** Look & Feel › Pan Overflowed Text, and where: Settings and the menu to begin with. */
     val panLongText: Boolean = false,
-    val panAreas: Set<PanArea> = setOf(PanArea.SETTINGS, PanArea.MENU),
+    // (names it doesn't know dropped, not the whole file: a newer version's area, in a backup or after going back a
+    // version, threw away every setting; coerceInputValues reaches a field, not the items in a set)
+    @Serializable(with = PanAreas::class) val panAreas: Set<PanArea> = setOf(PanArea.SETTINGS, PanArea.MENU),
     val fontScale: Float = 1f,
     val font: AppFont = AppFont.STANDARD,
     val colorStyle: ColorStyle = ColorStyle.WEATHER,
@@ -122,6 +127,10 @@ data class Settings(
     val radarGpu: Boolean = true,
     /** NWS's storm warnings outlined on the radar in the US (Settings › Radar › Warnings, and the radar's key): off, not even fetched. */
     val radarWarnings: Boolean = true,
+    /** Which warnings show on the radar: across the lower 48, or only near you (the user's ask, 2026-12-06). */
+    val radarWarningsWhere: WarningsWhere = WarningsWhere.US,
+    /** The kinds of warning (NWS's event names) switched off on the radar: every kind shows until it's switched off. */
+    val radarWarningsHidden: Set<String> = emptySet(),
     // ---- Usage
     /** Rings showing how much of each outside service's limit is in use, under the forecast and on the radar (Settings › Usage). */
     val usageRings: Boolean = true,
@@ -235,4 +244,14 @@ fun Settings.migrated(): Settings {
     // the old default, Small, move to it (nothing's been released on version 2 either)
     if (s.settingsVersion < 3) s = s.copy(heroLayout = HeroLayout.LARGE, settingsVersion = 3)
     return s
+}
+
+/** [Settings.panAreas] read leniently: each area by its @SerialName, the ones this version doesn't know left out. */
+object PanAreas : kotlinx.serialization.KSerializer<Set<PanArea>> {
+    private val names = kotlinx.serialization.builtins.SetSerializer(String.serializer())
+    private val byName = PanArea.entries.associateBy { PanArea.serializer().descriptor.getElementName(it.ordinal) }
+    override val descriptor = names.descriptor
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: Set<PanArea>) =
+        names.serialize(encoder, value.map { PanArea.serializer().descriptor.getElementName(it.ordinal) }.toSet())
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): Set<PanArea> = names.deserialize(decoder).mapNotNull { byName[it] }.toSet()
 }

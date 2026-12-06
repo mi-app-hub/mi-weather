@@ -28,6 +28,9 @@ object Locate {
     fun allowedAlways(ctx: Context) = allowed(ctx) &&
         (Build.VERSION.SDK_INT < 29 || ctx.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED)
 
+    /** Whether the phone's Location is switched on at all (off, there's no fix to wait for: say so, Turn on Location). */
+    fun on(ctx: Context): Boolean = ctx.getSystemService(LocationManager::class.java)?.let { androidx.core.location.LocationManagerCompat.isLocationEnabled(it) } ?: false
+
     /**
      * A coarse fix as My Location (named, rounded), or null without permission, a provider or a fix within 20 seconds.
      * A fix Android already has from the last two minutes is used at once (a fresh one can take many seconds, longest on
@@ -63,6 +66,8 @@ object Locate {
     /** The phone's geocoder names the spot (on the phone, no request of ours), or null when it can't; off the main thread. */
     @Suppress("DEPRECATION")
     private fun name(ctx: Context, lat: Double, lon: Double): Place? {
+        // (debug installs on sample data ask nothing of anyone's servers, the phone's geocoder's included: unnamed)
+        if (com.jlees.miweather.weather.Samples.on) return null
         val a = runCatching { if (Geocoder.isPresent()) Geocoder(ctx, Locale.getDefault()).getFromLocation(lat, lon, 1)?.firstOrNull() else null }.getOrNull() ?: return null
         return Place(
             ID, a.locality ?: a.subAdminArea ?: a.adminArea ?: "My Location", a.adminArea.orEmpty(), a.countryName.orEmpty(),

@@ -191,14 +191,15 @@ fun RadarPage(vm: WeatherViewModel) {
     val tiles = remember { TileStore.of(ctx) }
     val reach = remember { ReachPicture() }
     // the map: the radar's own (Basemap.kt), on the phone, so it's there at once at any zoom, online or not
-    var basemap by remember { mutableStateOf(Basemaps.loadedNow()) }
-    LaunchedEffect(Unit) { if (basemap == null) basemap = withContext(Dispatchers.IO) { Basemaps.get(ctx) } }
+    // (the map as it is now: a download or removal in Settings reaches it at once)
+    val basemap = Basemaps.loadedNow()
+    val typeface = androidx.compose.ui.platform.LocalFontFamilyResolver.current.resolve(ui.font).value as? android.graphics.Typeface
+    LaunchedEffect(basemap == null) { if (basemap == null) withContext(Dispatchers.IO) { Basemaps.get(ctx) } }
     val mapPicture = remember { MapPicture() }
     val smooth = layer.radar && radarStyle != RadarStyle.ORIGINAL
     // (each forecast layer its own grid: another layer's has none of this one's fields, and drew nothing; each kept, so
     // the layer left fades out under the new one rather than vanishing; three small grids at most)
     val grids = remember { androidx.compose.runtime.mutableStateMapOf<RadarLayer, GridHere>() }
-    fun gridFor(l: RadarLayer) = grids[l]
     var oldGrid by remember(layer) { mutableStateOf<GridHere?>(null) } // the grid before, fading out under the new one
     // (the fetch that's loading: a cancelled one, still finishing, mustn't say the next one's done)
     var loadingBy by remember { mutableStateOf<Any?>(null) }
@@ -219,7 +220,8 @@ fun RadarPage(vm: WeatherViewModel) {
     val nowAt = originals?.second ?: rainLine?.second ?: smoothLine?.second ?: (rain.size - 1)
 
     // ---- time as one continuous position (0 … count-1): the rain starts at the latest radar frame, the forecast at now
-    var pos by remember(layer) { mutableFloatStateOf(-1f) }
+    // (a new layer starts at now: at -1 its first frame drew the oldest moment, two hours back)
+    var pos by remember(layer) { mutableFloatStateOf(if (count > 0) nowAt.coerceAtLeast(0).toFloat() else -1f) }
     var atLatest by remember(layer) { mutableStateOf(true) }
     // the timeline last shown, so a new one (another style, newer frames) keeps the moment, not the scrubber's place
     val lastTimes = remember(layer) { arrayOfNulls<List<Long>>(1) }
@@ -238,8 +240,12 @@ fun RadarPage(vm: WeatherViewModel) {
     val layerFade = remember { Animatable(1f) }
     LaunchedEffect(layer) {
         if (still || fromLayer == layer) { fromLayer = layer; layerFade.snapTo(1f); return@LaunchedEffect }
-        layerFade.snapTo(0f); layerFade.animateTo(1f, Motion.enter(350)); fromLayer = layer
+        // (switched again mid-fade: the layer mostly showing is the one faded from next, not the one before it, which
+        // vanished)
+        try { layerFade.snapTo(0f); layerFade.animateTo(1f, Motion.enter(350)) } finally { if (layerFade.value >= 0.5f) fromLayer = layer }
     }
+    // how far the layer showing has faded in: none before its fade starts (its first frame drew it whole)
+    fun fadeIn(): Float = if (fromLayer == layer) 1f else if (layerFade.isRunning) layerFade.value else 0f
     val gridFade = remember { Animatable(1f) }
     // a forecast layer: a grid over the map, made only while one's showing, again only once the map has moved or zoomed
     // away from it (after it settles); the old one stays drawn until the new one is here, then fades into it
@@ -251,7 +257,7 @@ fun RadarPage(vm: WeatherViewModel) {
         var firstView = true
         var fresh = true // (a new span or layer: made again whatever area the last grid covered)
         snapshotFlow { viewArea(cx, cy, zoom, viewPx.width.toFloat(), viewPx.height.toFloat(), tileDp) }.debounce { if (firstView) { firstView = false; 0L } else 350L }.collect { view ->
-            if (!fresh && !needsGrid(gridFor(layer)?.area, view)) return@collect
+            if (!fresh && !needsGrid(grids[layer]?.area, view)) return@collect
             fresh = false
             val area = gridArea(view)
             val mine = Any(); loadingBy = mine
@@ -259,10 +265,10 @@ fun RadarPage(vm: WeatherViewModel) {
             try {
                 runCatching {
                     // (the step nearest now drawn the moment it's here, the rest filling in)
-                    GfsGrids.get(area, windSpan.first, windSpan.second, layer) { part -> if (gridFor(layer) == null) { grids[layer] = part; gridFailed = false } } ?: throw java.io.IOException("no grid")
+                    GfsGrids.get(area, windSpan.first, windSpan.second, layer) { part -> if (grids[layer] == null) { grids[layer] = part; gridFailed = false } } ?: throw java.io.IOException("no grid")
                 }
                     .onSuccess {
-                        oldGrid = gridFor(layer); grids[layer] = it; gridFailed = false
+                        oldGrid = grids[layer]; grids[layer] = it; gridFailed = false
                         if (oldGrid != null && !still) { gridFade.snapTo(0f); gridFade.animateTo(1f, Motion.enter(450)) } else gridFade.snapTo(1f)
                         oldGrid = null
                     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; gridFailed = true }
@@ -273,12 +279,19 @@ fun RadarPage(vm: WeatherViewModel) {
     val focusTimes = rememberUpdatedState(times)
     // NWS's warnings (Warnings.kt): fetched while a radar layer's showing over the lower 48 and the radar's in front
     // (each time the map comes over it, at most every 2 minutes)
-    var warnings by remember { mutableStateOf(MapWarnings.list) }
+    var fetched by remember { mutableStateOf(MapWarnings.list) }
+    // (the kinds switched on, everywhere or only near you: Settings › Radar › Warnings)
+    val near = if (vm.settings.radarWarningsWhere == com.jlees.miweather.data.WarningsWhere.NEAR)
+        (vm.places[com.jlees.miweather.location.Locate.ID] ?: place)?.let { it.lat to it.lon } else null
+    val warnings = remember(fetched, vm.settings.radarWarningsHidden, near) { shownWarnings(fetched, vm.settings.radarWarningsHidden, near) }
+    // (the map's tap handler starts once: it reads these as they are now, not the list it began with, empty on the first
+    // opening, so a warning couldn't be tapped open; found 2026-12-06)
+    val warningsNow by rememberUpdatedState(warnings)
     LaunchedEffect(layer.radar, inFront, viewPx, vm.settings.radarWarnings) {
         if (!layer.radar || !inFront || viewPx == IntSize.Zero || !vm.settings.radarWarnings) return@LaunchedEffect
         // (asked again every 2 minutes while it stays over the US: a new tornado warning shows without panning away)
         snapshotFlow { meetsUs(viewArea(cx, cy, zoom, viewPx.width.toFloat(), viewPx.height.toFloat(), tileDp)) }.collectLatest { over ->
-            while (over) { warnings = MapWarnings.get(); delay(120_000) }
+            while (over) { fetched = MapWarnings.get(); delay(120_000) }
         }
     }
     // ---- the rain as blobs: made ready for the area around the view (a quick look, then full detail), off the main
@@ -286,8 +299,10 @@ fun RadarPage(vm: WeatherViewModel) {
     // pictures arrive. The last set is kept while the app runs (and the home page's Radar card starts it), so opening the
     // radar over the same place shows it at once.
     // (keyed on the frames' times: the list fetched again, the same frames, carries on rather than starting over)
-    LaunchedEffect(layer, viewPx, rainTimes, usTimes, radarStyle) {
-        if (!smooth || viewPx == IntSize.Zero || (if (noaa) usTimes == null else rain.isEmpty())) return@LaunchedEffect
+    // (and not in the background: it went on fetching, up to hundreds of pictures, into the memory just let go; what's
+    // read is on the phone, so coming back carries on cheaply)
+    LaunchedEffect(layer, viewPx, rainTimes, usTimes, radarStyle, inFront) {
+        if (!smooth || !inFront || viewPx == IntSize.Zero || (if (noaa) usTimes == null else rain.isEmpty())) return@LaunchedEffect
         val snow = layer == RadarLayer.SNOW
         val view0 = viewArea(cx, cy, zoom, viewPx.width.toFloat(), viewPx.height.toFloat(), tileDp)
         // the other layer's (rain for snow): gone. Kept from before (this place, these frames): shown at once
@@ -370,11 +385,15 @@ fun RadarPage(vm: WeatherViewModel) {
     val flow = remember { WindFlow() }
     var flowTick by remember { mutableIntStateOf(0) }
     // the wind's streaks follow the moment showing, mixed between hours as it's scrubbed
-    val flowAt = momentAt(times, pos.coerceAtLeast(0f))?.let { it / 300 * 300 }
-    LaunchedEffect(layer, gridFor(layer), flowAt) { val t = flowAt ?: return@LaunchedEffect; gridFor(layer)?.let { g -> forecastAt(g, t)?.let { flow.windFor(g, it.first) } } }
+    // (past now or not, for the key: derived, so a scrub recomposes the page only when it crosses now; keyed on the layer,
+    // whose own pos it reads: a new layer's is a new state)
+    val ahead by remember(layer, nowAt) { derivedStateOf { pos > nowAt + 0.5f } }
+    // (derived: it changes every 5 minutes of the timeline, so a scrub doesn't recompose the whole page with each step)
+    val flowAt by remember(layer, times) { derivedStateOf { momentAt(times, pos.coerceAtLeast(0f))?.let { it / 300 * 300 } } }
+    LaunchedEffect(layer, grids[layer], flowAt) { val t = flowAt ?: return@LaunchedEffect; grids[layer]?.let { g -> forecastAt(g, t)?.let { flow.windFor(g, it.first) } } }
     // they move only while the Wind layer is showing, the app is in front, and animations are on
-    LaunchedEffect(layer, gridFor(layer), visible, still, viewPx) {
-        if (gridFor(layer) == null || layer != RadarLayer.WIND || !visible || still || viewPx == IntSize.Zero) return@LaunchedEffect
+    LaunchedEffect(layer, grids[layer], visible, still, viewPx) {
+        if (grids[layer] == null || layer != RadarLayer.WIND || !visible || still || viewPx == IntSize.Zero) return@LaunchedEffect
         var last = 0L
         while (true) withFrameNanos { t ->
             // (at most 60 times a second: on a 120 Hz screen, every other frame, which looks the same and costs half)
@@ -394,8 +413,6 @@ fun RadarPage(vm: WeatherViewModel) {
     // not clipped: while the radar slides up, its Pill holds at the bottom of the screen, above the page's own top, and
     // must still show there (each map canvas clips itself instead)
     Box(Modifier.fillMaxSize().background(if (dark) Color(0xFF0E1013) else Color(0xFFF2EFE9)).onSizeChanged { viewPx = it }) {
-        /** The whole zoom level for the view (and the one closer in). */
-        fun levels(): Pair<Int, Int> { val zi = floor(zoom).toInt().coerceIn(0, 18); return zi to zi + 1 }
 
         /**
          * One weather layer, at the current moment while it's the layer showing (else its resting frame), into a canvas of
@@ -403,7 +420,7 @@ fun RadarPage(vm: WeatherViewModel) {
          */
         // ([res]: the canvas's pixels to the screen's: Smooth on the graphics chip is drawn at half, see below)
         fun DrawScope.drawLayer(l: RadarLayer, res: Float = 1f) {
-            val zi = levels().first
+            val zi = floor(zoom).toInt().coerceIn(0, 18) // (the whole zoom level for the view)
             val current = l == layer
             when (l) {
                 RadarLayer.RAIN, RadarLayer.SNOW -> {
@@ -419,9 +436,12 @@ fun RadarPage(vm: WeatherViewModel) {
                         val (from, to, t) = if (!current) Triple(b.now, b.now, 0f) else framesAround(b.times, momentAt(times, pos) ?: return) ?: return
                         val ramp = if (snow) palette.snow else palette.rain
                         val world = tileDp * 2.0.pow(zoom.toDouble()) * res
-                        fun sx(x: Double) = ((x - cx) * world + size.width / 2).toFloat()
-                        fun sy(y: Double) = ((y - cy) * world + size.height / 2).toFloat()
                         val ar = b.area
+                        // (the copy of the world the set is on: panned across 180°, the view's x wraps but the set's doesn't,
+                        // and the rain went blank until a new set was made; the place dot wraps the same way, wrapDx)
+                        val ax = cx + Math.round((ar.left + ar.right) / 2 - cx)
+                        fun sx(x: Double) = ((x - ax) * world + size.width / 2).toFloat()
+                        fun sy(y: Double) = ((y - cy) * world + size.height / 2).toFloat()
                         if (gpuMorph && useGpu) {
                             val g = gpu?.takeIf { it.blobs === b } ?: return
                             // (the set being sharpened from, at the same moment among its own frames)
@@ -438,7 +458,7 @@ fun RadarPage(vm: WeatherViewModel) {
                         // on the processor: only the cells on screen (a little past, in steps of 16, so small moves of the
                         // map don't ask again), drawn once the Morpher has them
                         if (current) {
-                            val v = viewArea(cx, cy, zoom, size.width, size.height, tileDp)
+                            val v = viewArea(ax, cy, zoom, size.width, size.height, tileDp)
                             fun col(x: Double) = (x - ar.left) / (ar.right - ar.left) * b.cols
                             fun row(y: Double) = (y - ar.top) / (ar.bottom - ar.top) * b.rows
                             val c0 = (floor(col(v.left) / 16).toInt() * 16 - 16).coerceIn(0, b.cols); val c1 = (kotlin.math.ceil(col(v.right) / 16).toInt() * 16 + 16).coerceIn(0, b.cols)
@@ -474,7 +494,7 @@ fun RadarPage(vm: WeatherViewModel) {
                     // the grid before fading out under the new one, each moment's wash added in with its share (a
                     // layer fading out: its own grid alone)
                     val old = oldGrid?.takeIf { l == layer && gf < 1f }
-                    val grids = listOfNotNull(old?.let { it to 1f - gf }, gridFor(l)?.let { it to if (old != null) gf else 1f })
+                    val grids = listOfNotNull(old?.let { it to 1f - gf }, grids[l]?.let { it to if (old != null) gf else 1f })
                     if (l in WASHED) grids.forEach { (g, a) -> moments.forEach { (p, w) -> momentAt(times, p)?.let { forecastAt(g, it, l) }?.let { (m, t) ->
                         forecastLayer(g, l, m, t, cx, cy, zoom, tileDp, vm.units, text, ui.font, a * w * washAlpha, marks = false)
                     } } }
@@ -534,7 +554,7 @@ fun RadarPage(vm: WeatherViewModel) {
                         onTap = { o ->
                             if (!layer.radar || !vm.settings.radarWarnings) return@detectTapGestures
                             val world = tileDp * 2.0.pow(zoom.toDouble())
-                            warningAt(warnings, System.currentTimeMillis() / 1000, cx + (o.x - size.width / 2) / world, cy + (o.y - size.height / 2) / world)?.let { w ->
+                            warningAt(warningsNow, System.currentTimeMillis() / 1000, cx + (o.x - size.width / 2) / world, cy + (o.y - size.height / 2) / world)?.let { w ->
                                 vm.ask = com.jlees.miweather.Ask(w.event, listOf(w.headline, w.area, w.description, w.instruction).filter { it.isNotBlank() }.joinToString("\n\n"))
                             }
                         },
@@ -547,14 +567,14 @@ fun RadarPage(vm: WeatherViewModel) {
             if (layer.radar) { tiles.version; drawCoverage(tiles, scope, reach, cx, cy, zoom, tileDp, noaa, dark, ahead = if (usTimes != null) pos - nowAt else 0f) }
         }
         // the layer going (while layers crossfade) and the layer showing, each in a layer of its own over the map
-        if (fromLayer != layer && layerFade.value < 1f) Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = 1f - layerFade.value }) {
+        if (fromLayer != layer && fadeIn() < 1f) Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = 1f - fadeIn() }) {
             tiles.version; drawLayer(fromLayer)
         }
         // Smooth on the graphics chip: worked out at half the screen's resolution and scaled up as it's put on screen, a
         // quarter of the pixels each frame as it's panned or scrubbed (its fields are coarser than the screen anyway: a
         // cell is two or three pixels), so it runs cooler (the user's ask, 2026-12-05); everything else at full
         val half = layer.radar && smooth && gpuMorph && useGpu
-        if (half) Canvas(Modifier.halfResolution { if (fromLayer != layer) layerFade.value else 1f }.fillMaxSize()) {
+        if (half) Canvas(Modifier.halfResolution { fadeIn() }.fillMaxSize()) {
             // panned or zoomed with the moment the same: the overlay drawn once over a little more than the view, kept on
             // the chip as a picture (overlay), and only slid and scaled each frame, not worked out again pixel by pixel
             // (the user's ask, 2026-12-05: cooler while panning); drawn afresh as soon as what it shows changes
@@ -576,11 +596,11 @@ fun RadarPage(vm: WeatherViewModel) {
             val s = (world / kept.world).toFloat()
             val mx = ((kept.cx - cx) * world + size.width / 2).toFloat(); val my = ((kept.cy - cy) * world + size.height / 2).toFloat()
             withTransform({ translate(mx - s * kept.w / 2, my - s * kept.h / 2); scale(s, s, Offset.Zero) }) { drawLayer(overlay) }
-        } else Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = if (fromLayer != layer) layerFade.value else 1f }) {
+        } else Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = fadeIn() }) {
             tiles.version; drawLayer(layer)
         }
         // the wind's streaks, on a canvas of their own: only they are redrawn each frame, not the map
-        if (layer == RadarLayer.WIND && !still) Canvas(Modifier.fillMaxSize().clipToBounds().graphicsLayer { alpha = if (fromLayer != layer) layerFade.value else 1f }) {
+        if (layer == RadarLayer.WIND && !still) Canvas(Modifier.fillMaxSize().clipToBounds().graphicsLayer { alpha = fadeIn() }) {
             flowTick
             with(flow) { draw(cx, cy, tileDp * 2.0.pow(zoom.toDouble()), windInk(dark)) }
         }
@@ -588,7 +608,7 @@ fun RadarPage(vm: WeatherViewModel) {
         Canvas(Modifier.fillMaxSize().clipToBounds()) {
             // NWS's warnings over the rain, under the names
             if (layer.radar && vm.settings.radarWarnings) drawWarnings(warnings, System.currentTimeMillis() / 1000, cx, cy, zoom, tileDp)
-            basemap?.let { drawMapLabels(it, cx, cy, zoom, tileDp, dark, clearTop = 64.dp.toPx()) }
+            basemap?.let { drawMapLabels(it, cx, cy, zoom, tileDp, dark, clearTop = 64.dp.toPx(), typeface = typeface, scale = ui.fontScale) }
             place?.let { p ->
                 val world = tileDp * 2.0.pow(zoom.toDouble())
                 val o = Offset((wrapDx(worldX(p.lon) - cx) * world + this.size.width / 2).toFloat(), ((worldY(p.lat) - cy) * world + this.size.height / 2).toFloat())
@@ -651,7 +671,7 @@ fun RadarPage(vm: WeatherViewModel) {
                                 // Original: the picture's own scale (NEXRAD's, or ahead HRRR's, with NOAA in the lower 48; else RainViewer's)
                                 val ramp = when {
                                     radarStyle != RadarStyle.ORIGINAL -> if (snow) palette.snow else palette.rain
-                                    usTimes != null && pos > nowAt + 0.5f -> hrrrRamp(snow)
+                                    usTimes != null && ahead -> hrrrRamp(snow)
                                     usTimes != null && !snow -> n0qRamp()
                                     else -> originalRamp(snow)
                                 }
@@ -783,12 +803,14 @@ fun RadarPage(vm: WeatherViewModel) {
                         .padding(horizontal = 24.dp).graphicsLayer { alpha = (1f - m * 2f).coerceIn(0f, 1f) },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                    // (its own scope: the time, the loading bar and the slider follow every scrub step and every picture
+                        // read; read here, only they redo, not the whole page with its controls)
+                    com.jlees.miweather.ui.common.OwnScope { Column(Modifier.weight(1f).padding(start = 4.dp)) {
                         val line = when {
                             layer.radar && failed && times.isEmpty() -> if (noaa) com.jlees.miweather.weather.Http.failure("mesonet.agron.iastate.edu", "Iowa State") else com.jlees.miweather.weather.Http.failure("api.rainviewer.com", "RainViewer")
                             layer.radar && times.isEmpty() -> "Loading radar…"
                             layer.radar && outsideUs -> "NOAA's radar covers the lower 48 states"
-                            layer.forecast && gridFailed && gridFor(layer) == null -> com.jlees.miweather.weather.Http.failure(com.jlees.miweather.weather.Gfs.HOST, "NOAA")
+                            layer.forecast && gridFailed && grids[layer] == null -> com.jlees.miweather.weather.Http.failure(com.jlees.miweather.weather.Gfs.HOST, "NOAA")
                             else -> momentLine(times, pos, nowAt, zone, h24)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -821,7 +843,7 @@ fun RadarPage(vm: WeatherViewModel) {
                                 }
                             }
                         }
-                    }
+                    } }
                 }
                 // the home bar's buttons, fading in as the Pill becomes the home bar's
                 if (m > 0.5f) Box(Modifier.wrapContentSize(unbounded = true).graphicsLayer { alpha = (m - 0.5f) * 2f }) { back?.morphContent?.invoke() }

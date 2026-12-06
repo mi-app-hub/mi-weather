@@ -113,7 +113,10 @@ class ReachPicture {
             // (cleared however the job ends: the map's screen gone mid-job used to leave it set, and the shade never redrawn)
             scope.launch(kotlinx.coroutines.Dispatchers.Default) {
                 val next = runCatching { make(w, h, cx, cy, zoom, tileDp, shift) }.getOrNull()
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { if (next != null) shot = next; version++ }
+                // (failed, short of memory: tried again in a few seconds, not at the very next frame)
+                if (next == null) kotlinx.coroutines.delay(5_000)
+                // (a redraw after the wait either way: it asks again then, as nothing else may redraw a still card)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { if (next != null) shot = next; making = false; version++ }
             }.invokeOnCompletion { making = false }
         }
         // (none yet for this view: made off the main thread, nothing shaded for that moment; the first was made here, a

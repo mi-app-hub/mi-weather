@@ -48,15 +48,13 @@ import com.jlees.miweather.WeatherViewModel
 import com.jlees.miweather.ui.common.*
 import com.jlees.miweather.weather.*
 import java.time.LocalDate
+import kotlinx.coroutines.launch
 
 /** What a card's graphic knows: how far it has swept in (read only while drawing), and whether it's on screen now. */
 internal class Glance(val progress: () -> Float, val inView: Boolean)
 
-/**
- * A sheet (Settings, a detail page, the radar) is over the home page: it stays composed underneath, so its cards would
- * still count as in view. Anything that moves on its own (the wind vane) holds still meanwhile.
- */
-private val LocalCovered = compositionLocalOf { false }
+/** The home page's list, so a card dragged to its top or bottom edge scrolls it (HomeScreen provides it). */
+internal val LocalCardsList = compositionLocalOf<androidx.compose.foundation.lazy.LazyListState?> { null }
 
 /**
  * Every card, in rows (halves two across, Sun and Precipitation full width), in the order you've put them. Hold a card to
@@ -99,12 +97,10 @@ fun Cards(vm: WeatherViewModel, p: Place, f: Forecast, u: Units, now: Long, h24:
     fun step(k: String, by: Int) { shown.getOrNull(shown.indexOf(k) + by)?.let { order = moveCard(order, k, it); keep() } }
     // the slides' clock: ticks only while a card is sliding (the grid places each one from it, every frame)
     LaunchedEffect(slides.running) { while (slides.running) { withFrameNanos { slides.clock = it }; if (slides.map.isEmpty()) slides.running = false } }
-    CompositionLocalProvider(LocalCovered provides (vm.sheet != Sheet.NONE)) {
-        CardGrid(shown, shown.map { it in FULL_CARDS }, drag, slides, Modifier.padding(top = 20.dp, start = 20.dp, end = 20.dp)) {
-            shown.forEach { k -> key(k) {
-                cards.getValue(k)(Modifier.reorderable(k, drag, slides, onMove = { to -> order = moveCard(order, k, to) }, onDrop = ::keep, onStep = { step(k, it) }))
-            } }
-        }
+    CardGrid(shown, shown.map { it in FULL_CARDS }, drag, slides, Modifier.padding(top = 20.dp, start = 20.dp, end = 20.dp)) {
+        shown.forEach { k -> key(k) {
+            cards.getValue(k)(Modifier.reorderable(k, drag, slides, onMove = { to -> order = moveCard(order, k, to) }, onDrop = ::keep, onStep = { step(k, it) }))
+        } }
     }
 }
 
@@ -120,6 +116,10 @@ private class CardDrag {
     /** The slot it last moved to: moving again needs another to be nearer, so two cards never trade back and forth. */
     var last: String? = null
     val rects = HashMap<String, Rect>()
+    /** How far the card held is lifted (0 … 1): it grows into the lift and settles back, on fastSpatial (it snapped). */
+    val lifted = Animatable(0f)
+    /** The card let go, settling back down while [lifted] falls. */
+    var dropped by mutableStateOf<String?>(null)
 }
 
 /**
@@ -154,6 +154,9 @@ private fun Modifier.reorderable(k: String, d: CardDrag, slides: Slides, onMove:
     // the newest callbacks on every drag: the gesture outlives recompositions, and the first touch's closures kept the
     // order from before the first drop, so later drags moved nothing on screen and could put back an old order (2026-12-05)
     val move by rememberUpdatedState(onMove); val drop by rememberUpdatedState(onDrop)
+    val scope = rememberCoroutineScope()
+    val list = LocalCardsList.current
+    val view = androidx.compose.ui.platform.LocalView.current
     return this
         .pointerInput(k) {
             awaitEachGesture {
@@ -163,15 +166,28 @@ private fun Modifier.reorderable(k: String, d: CardDrag, slides: Slides, onMove:
                 // a hold first (a tap still opens the card, a quick swipe still scrolls the page)
                 awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
                 val start = (d.rects[k]?.topLeft ?: Offset.Zero) + down.position
-                d.grab = down.position; d.finger = start; d.last = null; d.key = k; haptics?.longPress()
+                d.grab = down.position; d.finger = start; d.last = null; d.key = k; d.dropped = null; haptics?.longPress()
+                scope.launch { d.lifted.animateTo(1f, Motion.fastSpatial()) }
+                // (near the screen's top or bottom the page scrolls, the card staying under the finger: moving one to the
+                // far end took several drags with scrolling between; found 2026-12-06)
+                // (the window's top on the screen: in split screen or a window, the finger's screen height isn't the window's)
+                val edge = 72.dp.toPx(); var raw = origin; var scrolled = 0f
+                val top = IntArray(2).also { view.getLocationOnScreen(it) }[1]
                 try {
                     while (true) {
-                        val e = awaitPointerEvent()
-                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                        c.consume() // a held card isn't also tapped open when it's let go
-                        if (!c.pressed) break
-                        val me = e.motionEvent ?: continue
-                        d.finger = start + (Offset(me.rawX, me.rawY) - origin)
+                        val e = withTimeoutOrNull(16) { awaitPointerEvent() }
+                        if (e != null) {
+                            val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                            c.consume() // a held card isn't also tapped open when it's let go
+                            if (!c.pressed) break
+                            e.motionEvent?.let { raw = Offset(it.rawX, it.rawY) }
+                        }
+                        val y = raw.y - top
+                        val by = when { list == null -> 0f; y < edge -> -12f; y > view.height - edge -> 12f; else -> 0f }
+                        // (scrolled now, in this pass: launched, the card trailed the finger by a step and jittered)
+                        if (by != 0f) scrolled += list!!.dispatchRawDelta(by)
+                        else if (e == null) continue
+                        d.finger = start + (raw - origin) + Offset(0f, scrolled)
                         // where it would drop: the slot nearest the dragged card's middle (its own included), so the others
                         // make room as soon as it's closer to a new place than to its own, wherever the finger holds it
                         val own = d.rects[k] ?: continue
@@ -181,9 +197,10 @@ private fun Modifier.reorderable(k: String, d: CardDrag, slides: Slides, onMove:
                         d.last = nearest
                     }
                 } finally {
-                    // let go: it settles from under the finger into its slot
+                    // let go: it settles from under the finger into its slot, coming down as it goes
                     d.rects[k]?.let { r -> slides.start(k, d.finger - d.grab - r.topLeft) }
-                    d.key = null; drop()
+                    d.key = null; d.dropped = k; drop()
+                    scope.launch { d.lifted.animateTo(0f, Motion.fastSpatial()); if (d.key == null) d.dropped = null }
                 }
             }
         }
@@ -227,7 +244,8 @@ private fun CardGrid(keys: List<String>, full: List<Boolean>, d: CardDrag, slide
                     slides.slot[k] = slot
                     slides.map.remove(k)
                     val at = d.finger - d.grab
-                    pl.placeWithLayer(IntOffset(at.x.roundToInt(), at.y.roundToInt()), zIndex = 1f) { scaleX = 1.02f; scaleY = 1.02f; shadowElevation = lift; this.shape = shape }
+                    val up = d.lifted.value
+                    pl.placeWithLayer(IntOffset(at.x.roundToInt(), at.y.roundToInt()), zIndex = 1f) { scaleX = 1f + 0.02f * up; scaleY = 1f + 0.02f * up; shadowElevation = lift * up; this.shape = shape }
                     return@forEachIndexed
                 }
                 // moved to a new slot: it slides there from wherever it was drawn
@@ -238,7 +256,9 @@ private fun CardGrid(keys: List<String>, full: List<Boolean>, d: CardDrag, slide
                 }
                 slides.slot[k] = slot
                 val o = slides.offset(k, now)
-                pl.place(slot.x + o.x.roundToInt(), slot.y + o.y.roundToInt())
+                val up = if (k == d.dropped) d.lifted.value else 0f
+                if (up > 0f) pl.placeWithLayer(slot.x + o.x.roundToInt(), slot.y + o.y.roundToInt(), zIndex = 1f) { scaleX = 1f + 0.02f * up; scaleY = 1f + 0.02f * up; shadowElevation = lift * up; this.shape = shape }
+                else pl.place(slot.x + o.x.roundToInt(), slot.y + o.y.roundToInt())
             }
         }
     }
@@ -274,7 +294,7 @@ internal fun GlanceCard(icon: String, title: String, modifier: Modifier, onClick
             Sym(icon, 18f, ui.cs.primary, Modifier.padding(end = 8.dp))
             Txt(title, 13f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
         }
-        content(Glance({ sweep.value }, inView && !LocalCovered.current))
+        content(Glance({ sweep.value }, inView && !LocalHomeCovered.current))
     }
 }
 

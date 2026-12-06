@@ -1,9 +1,45 @@
 {
-    "@context": {
-        "@version": "1.1"
-    },
-    "type": "FeatureCollection",
-    "features": [],
-    "title": "Current watches, warnings, and advisories for 39.74 N, 104.99 W",
-    "updated": "2026-12-02T19:23:37+00:00"
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.1",
+    "status": "Actual",
+    "event": "Special Weather Statement",
+    "headline": "Special Weather Statement issued December 1 by NWS Sample Office",
+    "severity": "Moderate",
+    "urgency": "Expected",
+    "certainty": "Observed",
+    "onset": "2026-12-01T12:00:00-07:00",
+    "effective": "2026-12-01T12:00:00-07:00",
+    "expires": "2026-12-01T18:00:00-07:00",
+    "ends": "2026-12-01T18:00:00-07:00",
+    "areaDesc": "Denver; Arapahoe; Jefferson; Adams",
+    "description": "...STRONG WIND GUSTS THIS AFTERNOON...\n\nWest winds will gust to 55 mph across the metro area this afternoon as a strong system moves over the mountains. Blowing dust is possible on the plains, and crosswinds will be hazardous on north-south roads.",
+    "instruction": "Secure outdoor objects. Use extra caution if driving a high-profile vehicle.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.2",
+    "status": "Actual",
+    "event": "Winter Storm Warning",
+    "headline": "Winter Storm Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-07:00",
+    "effective": "2026-12-01T12:00:00-07:00",
+    "expires": "2026-12-01T18:00:00-07:00",
+    "ends": "2026-12-01T18:00:00-07:00",
+    "areaDesc": "Denver; Boulder; Douglas; Jefferson",
+    "description": "...WINTER STORM WARNING IN EFFECT UNTIL 6 PM MST...\n\n* WHAT...Heavy snow expected. Total snow accumulations of 8 to 14 inches.\n\n* WHERE...Denver and the foothills.\n\n* WHEN...Until 6 PM MST.\n\n* IMPACTS...Travel could be very difficult.",
+    "instruction": "If you must travel, keep an extra flashlight, food and water in your vehicle in case of an emergency.",
+    "senderName": "NWS Sample Office"
+   }
+  }
+ ]
 }

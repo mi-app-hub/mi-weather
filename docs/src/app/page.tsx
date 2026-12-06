@@ -130,6 +130,22 @@ export default function Home() {
         />
 
         <FeatureDetail
+          image="/images/alerts.jpg"
+          tag="Alerts"
+          tagColor="text-on-error-container bg-error-container border-error/20"
+          title="Warnings that look the part."
+          description="Every US warning, watch and advisory opens a page dressed for what it warns of: a tornado's funnel turning under its wall cloud, a storm's lightning, gusts of wind, a flood rising, a blizzard, heat shimmering. A line sums it up, then the counties it covers and the statement in full."
+          bullets={[
+            "A scene for every kind of alert",
+            "In short first, then the full statement",
+            "The counties it covers",
+            "Choose which warnings the radar shows"
+          ]}
+          imageSide="right"
+          glowColor="red"
+        />
+
+        <FeatureDetail
           image="/images/air.jpg"
           tag="Air & Alerts"
           tagColor="text-on-tertiary-container bg-tertiary-container border-tertiary/20"
@@ -141,7 +157,7 @@ export default function Home() {
             "Severe weather alerts, read in the app",
             "A morning forecast if you want one"
           ]}
-          imageSide="right"
+          imageSide="left"
           glowColor="pink"
         />
 

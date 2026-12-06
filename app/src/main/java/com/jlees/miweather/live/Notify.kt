@@ -67,6 +67,8 @@ object Notify {
             .setStyle(android.app.Notification.BigTextStyle().bigText(a.headline.ifBlank { a.area }))
             .setSubText(p.name).setCategory(android.app.Notification.CATEGORY_EVENT)
             .setContentIntent(openPlace(ctx, p, a.id)).setAutoCancel(true)
+            // (gone when the alert ends: it stayed in the shade, then opened a page saying it had ended)
+            .apply { (a.ends ?: a.expires)?.let { end -> setTimeoutAfter((end * 1000 - System.currentTimeMillis()).coerceAtLeast(60_000)) } }
             .build()
         ctx.getSystemService(NotificationManager::class.java).notify("alert", a.id.hashCode(), n)
     }

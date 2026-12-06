@@ -21,8 +21,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.ZoneId
 
-/** What the radar says is coming: [raining] now or not; when it [starts] or [ends] (unix seconds) within two hours; [snow]. */
-data class RainArrival(val raining: Boolean, val starts: Long?, val ends: Long?, val snow: Boolean)
+/**
+ * What the radar says is coming: [raining] now or not; when it [starts] or [ends] (unix seconds) within two hours; [snow];
+ * and how far ahead it looked ([reach], seconds: RainViewer's set and NOAA's without HRRR reach an hour, not two).
+ */
+data class RainArrival(val raining: Boolean, val starts: Long?, val ends: Long?, val snow: Boolean, val reach: Long = AHEAD_S)
 
 /** A radar cell's strength (0 … 255) that's rain: about 16 dBZ, light rain (Palette's [strength] scale). */
 private const val RAIN_AT = 60
@@ -50,20 +53,21 @@ fun arrivalAt(set: RainBlobs, x: Double, y: Double, snow: Boolean = set.snow): R
     val now = set.now.coerceIn(0, set.fields.lastIndex)
     val raining = at(now) >= RAIN_AT
     val t0 = set.times[now]
+    val reach = (set.times.last() - t0).coerceIn(0, AHEAD_S)
     var starts: Long? = null
     for (k in now + 1 until set.fields.size) {
         if (set.times[k] > t0 + AHEAD_S) break
         val wet = at(k) >= RAIN_AT
-        if (raining && !wet) return RainArrival(true, null, set.times[k], snow)
+        if (raining && !wet) return RainArrival(true, null, set.times[k], snow, reach)
         if (!raining && starts == null && wet) starts = set.times[k]
-        else if (!raining && starts != null && !wet) return RainArrival(false, starts, set.times[k], snow)
+        else if (!raining && starts != null && !wet) return RainArrival(false, starts, set.times[k], snow, reach)
     }
-    return RainArrival(raining, starts, null, snow)
+    return RainArrival(raining, starts, null, snow, reach)
 }
 
 /**
  * What [a] says in words at [now] (unix seconds): "Rain in about 25 minutes, for about 40 minutes", "Snow around 3:40
- * PM", "Rain stopping in about 20 minutes", "Rain for two hours or more"; null when there's nothing to say (it's passed).
+ * PM", "Rain stopping in about 20 minutes", "Rain for two hours or more" (or an hour: as far as the radar looked); null when there's nothing to say (it's passed).
  */
 fun arrivalWords(a: RainArrival, now: Long, zone: ZoneId, h24: Boolean): String? {
     val what = if (a.snow) "Snow" else "Rain"
@@ -77,7 +81,7 @@ fun arrivalWords(a: RainArrival, now: Long, zone: ZoneId, h24: Boolean): String?
     }
     return when {
         a.raining && a.ends != null -> if (a.ends <= now) null else "$what stopping ${inAbout(a.ends)}"
-        a.raining -> "$what for two hours or more"
+        a.raining -> "$what for ${if (a.reach >= 2 * 3600 - 600) "two hours" else "an hour"} or more"
         a.starts != null && a.starts + 600 < now -> null // (it should have come by now: an old reading)
         a.starts != null -> "$what ${inAbout(a.starts)}" + (a.ends?.let { ", ${lasting(a.starts, it)}" } ?: "")
         else -> null

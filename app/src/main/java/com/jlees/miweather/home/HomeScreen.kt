@@ -192,8 +192,12 @@ private fun PlacePage(vm: WeatherViewModel, p: Place, statusDp: Float, navDp: Fl
     // "Updated 5 min ago" and the hours move on by themselves while the app is in front; ticking here redraws only this page
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // (only while the home page is what's seen: under the radar or Settings, ticking rebuilt pages nobody could see)
-    val visible = onScreen() && vm.sheet == com.jlees.miweather.Sheet.NONE
+    // (and only the page showing: the pager keeps the pages either side composed, and they redid it all unseen)
+    val visible = onScreen() && vm.sheet == com.jlees.miweather.Sheet.NONE && vm.place?.id == p.id
     LaunchedEffect(visible) { now = System.currentTimeMillis(); while (visible) { delay(30_000); now = System.currentTimeMillis() } }
+    // (the pages either side: brought up to now once as the app comes up, so a swipe doesn't show hours ago's hours)
+    val up = onScreen()
+    LaunchedEffect(up) { if (up) now = System.currentTimeMillis() }
     // the header folds into a slim bar as the page scrolls (HeroHeader.kt), kept as it was left when swiped back to
     val collapse = androidx.compose.runtime.saveable.rememberSaveable(saver = Collapse.Saver) { Collapse() }
     val content: @Composable () -> Unit = {
@@ -206,6 +210,22 @@ private fun PlacePage(vm: WeatherViewModel, p: Place, statusDp: Float, navDp: Fl
         val listState = androidx.compose.foundation.lazy.rememberLazyListState(
             cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(ahead = 1200.dp, behind = 300.dp),
         )
+        // at the top when new data comes (an alert, the rain, the summary: items above the rest), still at the top, so they
+        // show: the list kept its first item in place, and an alert banner arriving above it stayed out of sight until
+        // the app was opened again (found 2026-12-06)
+        // (what's at the head of the list, not when things were fetched: a rain block that came only because time passed,
+        // or the summary once written, were kept out of sight too; found 2026-12-06)
+        val head = f?.let { headOf(vm, p, it, now / 1000, h24) }
+        val seen = remember { arrayOf(head) }
+        if (head != seen[0] && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) listState.requestScrollToItem(0)
+        SideEffect { seen[0] = head }
+        // Settings › Forecast › Summary: written here (its item only shows once there's text: an empty one, 0 px tall, made
+        // the list count itself scrolled past the top)
+        if (vm.settings.weatherSummary && f != null) {
+            LaunchedEffect(Unit) { if (vm.nanoStatus == null) vm.checkNano() }
+            LaunchedEffect(p.id, f.fetchedAt, vm.nanoStatus) { vm.summarize(p, f, h24) }
+        }
+        CompositionLocalProvider(LocalCardsList provides listState) {
         LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = (navDp + 120).dp)) {
             when {
                 f == null && vm.offline(p) -> item(key = "offline") { Unreachable { vm.pullRefresh() } }
@@ -214,20 +234,39 @@ private fun PlacePage(vm: WeatherViewModel, p: Place, statusDp: Float, navDp: Fl
             }
         }
         }
+        }
     }
     if (vm.settings.pullToRefresh) PullToRefreshBox(vm.refreshing && vm.place?.id == p.id, onRefresh = { vm.pullRefresh() }, Modifier.fillMaxSize()) { content() }
     else Box(Modifier.fillMaxSize()) { content() }
 }
 
+/** What's at the head of [p]'s list at [now]: its alerts, the summary's text, the rain block (one rule for the list and its stay-at-top check). */
+private data class Head(val alerts: List<WeatherAlert>, val summary: String?, val rain: Boolean)
+
+private fun headOf(vm: WeatherViewModel, p: Place, f: Forecast, now: Long, h24: Boolean): Head {
+    val arrival = if (vm.settings.rainArrival) vm.arrivals[p.id] else null
+    return Head(
+        active(vm.store.alerts[p.id]?.list.orEmpty(), now),
+        if (vm.settings.weatherSummary) vm.summaries["${p.id}@${f.fetchedAt}"] else null,
+        // (only when the block has something to say: a radar reading gone stale says nothing, and an empty block at the
+        // top made the list count itself scrolled past it, as an empty summary did)
+        rainSpell(f, now) != null || arrival?.let { com.jlees.miweather.radar.arrivalWords(it, now, f.zone, h24) } != null,
+    )
+}
+
 private fun androidx.compose.foundation.lazy.LazyListScope.forecast(vm: WeatherViewModel, p: Place, f: Forecast, u: Units, now: Long, h24: Boolean) {
-    val c = f.current
     val ti = todayIndex(f, now)
-    val today = f.days[ti]
-    val alerts = active(vm.store.alerts[p.id]?.list.orEmpty(), now)
     val air = vm.store.air[p.id]
+    val head = headOf(vm, p, f, now, h24)
+    val alerts = head.alerts
 
     if (alerts.isNotEmpty()) item(key = "alerts") { AlertBanner(alerts) { vm.open(if (alerts.size == 1) Page.AlertPage(p.id, alerts[0].id) else Page.AlertsPage(p.id)) } }
-    if (vm.settings.weatherSummary) item(key = "summary") { Summary(vm, p, f, h24) }
+    head.summary?.let { text -> item(key = "summary") { Summary(text, Modifier.animateItem()) } }
+    // raining or snowing, or due within twelve hours: its own block, first (the user's ask, 2026-12-06)
+    if (head.rain) {
+        val arrival = if (vm.settings.rainArrival) vm.arrivals[p.id] else null
+        item(key = "rain") { RainBlock(f, rainSpell(f, now), arrival, u, now, h24) { vm.open(Page.Detail(p.id, com.jlees.miweather.Metric.PRECIP)) } }
+    }
     item(key = "hours") { Hours(vm, p, f, u, now, h24) }
     item(key = "days") { Days(vm, p, f, u, ti, now) }
     item(key = "cards") { Cards(vm, p, f, u, now, h24, air) }
@@ -252,7 +291,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.forecast(vm: WeatherV
 private fun AlertBanner(alerts: List<WeatherAlert>, onClick: () -> Unit) {
     val ui = LocalUi.current
     Row(
-        Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(ui.radius.coerceAtMost(28).coerceAtLeast(12).dp))
+        Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(ui.radius.coerceAtMost(28).dp))
             .background(ui.cs.errorContainer).touchable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -267,23 +306,15 @@ private fun AlertBanner(alerts: List<WeatherAlert>, onClick: () -> Unit) {
 
 /**
  * Settings › Forecast › Summary: the day in two sentences, written on the phone by Gemini Nano from this forecast (a new
- * forecast, a new summary). Nothing shows until it's written, or on a phone without Gemini Nano.
+ * forecast, a new summary), fading in as the list makes room ([modifier]: the item's animation). Its item is only in the
+ * list once it's written (none on a phone without Gemini Nano).
  */
 @Composable
-private fun Summary(vm: WeatherViewModel, p: Place, f: Forecast, h24: Boolean) {
+private fun Summary(text: String, modifier: Modifier) {
     val ui = LocalUi.current
-    LaunchedEffect(Unit) { if (vm.nanoStatus == null) vm.checkNano() }
-    LaunchedEffect(p.id, f.fetchedAt, vm.nanoStatus) { vm.summarize(p, f, h24) }
-    val text = vm.summaries["${p.id}@${f.fetchedAt}"]
-    androidx.compose.animation.AnimatedVisibility(
-        text != null,
-        enter = androidx.compose.animation.fadeIn(Motion.enter(300)) + androidx.compose.animation.expandVertically(Motion.enter(300)),
-        exit = androidx.compose.animation.fadeOut(Motion.exit(150)) + androidx.compose.animation.shrinkVertically(Motion.exit(150)),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp)) {
-            Sym("auto_awesome", 16f, ui.cs.primary, Modifier.padding(top = 2.dp, end = 8.dp))
-            Txt(text.orEmpty(), 15f, ui.cs.onSurface, ui.regular, lineHeight = 22f)
-        }
+    Row(modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp)) {
+        Sym("auto_awesome", 16f, ui.cs.primary, Modifier.padding(top = 2.dp, end = 8.dp))
+        Txt(text, 15f, ui.cs.onSurface, ui.regular, lineHeight = 22f)
     }
 }
 
@@ -339,12 +370,13 @@ private fun Days(vm: WeatherViewModel, p: Place, f: Forecast, u: Units, ti: Int,
                     Modifier.fillMaxWidth().listRow().touchable { vm.open(Page.DayPage(p.id, d.date)) }.heightIn(min = rowHeight(ui.padding, ui.fontScale).dp).padding(horizontal = 15.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Txt(dayLabel(date, today), 15f, ui.cs.onSurface, ui.bold, Modifier.width(92.dp), maxLines = 1)
+                    // (as wide as the text size makes them: "Tomorrow" and "-12°" were cut short at larger text)
+                    Txt(dayLabel(date, today), 15f, ui.cs.onSurface, ui.bold, Modifier.width(spWidth(92)), maxLines = 1)
                     Sym(condition(d.code).day, 24f, ui.cs.onSurface, label = condition(d.code).label)
-                    Txt(if (d.pop >= 10) "${d.pop}%" else "", 12f, ui.cs.tertiary, ui.bold, Modifier.width(44.dp).padding(start = 6.dp), maxLines = 1)
-                    Txt(u.t(d.lo), 15f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(40.dp), align = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
+                    Txt(if (d.pop >= 10) "${d.pop}%" else "", 12f, ui.cs.tertiary, ui.bold, Modifier.width(spWidth(44)).padding(start = 6.dp), maxLines = 1)
+                    Txt(u.t(d.lo), 15f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(spWidth(40)), align = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
                     RangeBar(d.lo, d.hi, min, max, Modifier.weight(1f).padding(horizontal = 10.dp), now = if (date == today) f.current.temp else null)
-                    Txt(u.t(d.hi), 15f, ui.cs.onSurface, ui.bold, Modifier.width(40.dp), maxLines = 1)
+                    Txt(u.t(d.hi), 15f, ui.cs.onSurface, ui.bold, Modifier.width(spWidth(40)), maxLines = 1)
                 }
             }
             // the rest of the days, opened under the week (and closed again)
@@ -396,7 +428,7 @@ fun PlaceRow(vm: WeatherViewModel, p: Place, adding: Boolean = false, modifier: 
     val f = if (adding) null else vm.store.forecasts[p.id]
     val u = vm.units
     Row(
-        modifier.fillMaxWidth().listRow().touchable(onClick = onClick).heightIn(min = rowHeight(ui.padding, ui.fontScale).dp).padding(horizontal = 15.dp, vertical = 8.dp),
+        modifier.fillMaxWidth().listRow().touchable(onClick = onClick).swipeActions().heightIn(min = rowHeight(ui.padding, ui.fontScale).dp).padding(horizontal = 15.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RowIconTile { Sym(f?.current?.let { condition(it.code).symbol(it.isDay) } ?: if (adding) "add_location_alt" else if (p.here) "near_me" else "location_on", 24f, ui.cs.onSurface) }

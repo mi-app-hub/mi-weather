@@ -2,8 +2,9 @@
 // Open-Meteo (forecast, air quality and pollen, place search), MET Norway (forecast, for Blend), the US National Weather
 // Service (alerts and the hourly forecast), the Iowa Environmental Mesonet (NOAA's radar, the default source) or with
 // Settings › Radar › Source › RainViewer, RainViewer (worldwide; the map under it is the app's own, radar/Basemap.kt). Each call sends only a place's
-// rounded coordinates or the name being searched, with no cookies and the platform's own user agent (NWS alone gets one
-// naming the app: it refuses Android's default, see Nws.USER_AGENT). Reading the
+// rounded coordinates or the name being searched, with no cookies and the platform's own user agent (the NWS and MET
+// Norway get one naming the app: the NWS refuses Android's default, MET's terms ask for it; Nws.USER_AGENT,
+// MetNo.USER_AGENT). Reading the
 // answers is the parse* functions below: pure, so they're tested against real answers in app/src/test/resources.
 package com.jlees.miweather.weather
 
@@ -25,6 +26,9 @@ import java.time.OffsetDateTime
 import java.util.Locale
 import java.util.zip.GZIPInputStream
 
+/** Whether this is a unit test run (JUnit on the class path: never in the app). */
+internal val inUnitTests: Boolean = runCatching { Class.forName("org.junit.runner.JUnitCore") }.isSuccess
+
 object Http {
     /** The text at [url]; throws IOException on any failure (no network, a timeout, an error status). Never on the main thread. */
     fun get(url: String, accept: String = "application/json", userAgent: String? = null): String = bytes(url, accept, userAgent).decodeToString()
@@ -38,6 +42,12 @@ object Http {
     /** The bytes at [url] ([range]: only those bytes of it, as GFS's fields are read out of its big files). */
     fun bytes(url: String, accept: String = "*/*", userAgent: String? = null, range: LongRange? = null): ByteArray {
         val host = url.substringAfter("://").substringBefore('/')
+        // debug installs on saved samples ask no server at all, every API the app uses (the radar's tiles, NOAA's newest
+        // times, RainViewer, GFS and the NWS's warnings went to the real servers from emulators, Iowa State's included:
+        // the user's rule, 2026-12-06: testing never pings the servers, or the app gets blocked); Settings › Developer ›
+        // Live Weather Data on, they're asked as on a phone
+        // (and unit tests never: a test calling a real fetch by mistake is refused, not sent)
+        if (Samples.on || inUnitTests) throw IOException("sample data: $host not asked")
         // a host that said "too many" isn't asked again until it said it may be (nothing sent meanwhile)
         if (limited(host)) throw IOException("HTTP 429: waiting")
         pace(host)

@@ -60,7 +60,7 @@ fun HourlyPage(vm: WeatherViewModel, id: String) {
             if (d != lastDay) { lastDay = d; item(key = "d:$d") { Heading(if (d == today) "Today" else longDay(d)) } }
             item(key = h.time) {
                 Row(Modifier.fillMaxWidth().listRow().padding(horizontal = 15.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Txt(hourLabel(h.time, f.zone, h24), 14f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(52.dp), maxLines = 1)
+                    Txt(hourLabel(h.time, f.zone, h24), 14f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(spWidth(52)), maxLines = 1)
                     Sym(condition(h.code).symbol(h.isDay), 24f, ui.cs.onSurface, Modifier.padding(end = 12.dp))
                     Column(Modifier.weight(1f)) {
                         Txt("${u.t(h.temp)}  ${condition(h.code).label}", 15f, ui.cs.onSurface, ui.bold, maxLines = 1)
@@ -104,7 +104,7 @@ fun DayPage(vm: WeatherViewModel, id: String, date: String) {
         if (hours.isNotEmpty()) item(key = "strip") {
             LazyRow(contentPadding = PaddingValues(horizontal = if (ui.tableLists) 20.dp else 0.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(hours.filterIndexed { i, _ -> i % 2 == 0 }, key = { it.time }) { h ->
-                    Column(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(ui.cs.surfaceContainerHighest).width(60.dp).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(ui.cs.surfaceContainerHighest).width(spWidth(60)).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Txt(hourLabel(h.time, f.zone, h24), 12f, ui.cs.onSurfaceVariant, ui.semibold)
                         Sym(condition(h.code).symbol(h.isDay), 22f, ui.cs.onSurface, Modifier.padding(vertical = 6.dp), label = condition(h.code).label)
                         Txt(u.t(h.temp), 15f, ui.cs.onSurface, ui.bold)
@@ -168,7 +168,8 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
                         val ends = listOf(feels to "Feels like", temp to "Actual").sortedBy { it.first }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             End(ends[0].first, ends[0].second, end = false)
-                            FeelsBar(glided(temp), glided(feels), sweep, Modifier.weight(1f).padding(horizontal = 16.dp).height(24.dp))
+                            // (each glided graphic in its own scope: dragging along the chart redoes only it, each frame, not the page's top)
+                            Box(Modifier.weight(1f).padding(horizontal = 16.dp).height(24.dp)) { OwnScope { FeelsBar(glided(temp), glided(feels), sweep, Modifier.fillMaxSize()) } }
                             End(ends[1].first, ends[1].second, end = true)
                         }
                     }
@@ -196,7 +197,7 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
                 item {
                     val h = pickedHour()
                     val humidity = h?.humidity ?: c.humidity; val dew = h?.dew ?: c.dew
-                    WaterHeader(glided(humidity.toDouble()), sweep) {
+                    WaterHeader(humidity.toDouble(), sweep) {
                         Txt("$humidity%", 44f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
                         // (the text colour itself: the quieter one was too faint on the water)
                         Txt(pickedWhen() + "Dew point ${u.t(dew)} · ${dewComfort(dew)}", 15f, ui.cs.onSurface, ui.semibold, maxLines = 2)
@@ -207,9 +208,11 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
             }
             Metric.UV -> {
                 // as the Air Quality page: the top washed in its band's colour, the hours as bars each in its band's
+                // (a forecast without UV, the stand-in's: said so, not a "0 · Low" that isn't real)
+                if (c.uv == null) { item { EmptyState("info", "No UV in This Forecast") }; return@PageList }
                 item {
-                    val uv = pickedHour()?.uv ?: c.uv ?: 0.0
-                    BandHero("${uvShown(uv)}", pickedWhen() + "${uvLevel(uv).label} · today's peak ${uvShown(today.uvMax)}", uvColor(uv)) { hole -> UvArc(glided(uv), sweep, Modifier.fillMaxWidth().height(120.dp), hole = hole) }
+                    val uv = pickedHour()?.uv ?: c.uv
+                    BandHero("${uvShown(uv)}", pickedWhen() + "${uvLevel(uv).label} · today's peak ${uvShown(today.uvMax)}", uvColor(uv)) { hole -> OwnScope { UvArc(glided(uv), sweep, Modifier.fillMaxWidth().height(120.dp), hole = hole) } }
                 }
                 // (never shorter than 3, so a night of nothing has an axis that reads)
                 item { Chart(hours.take(24).map { Pt(it.time, it.uv) }, { "${uvShown(it)}" }, label, bars = true, floor = 0.0, ceiling = maxOf(3.0, hours.take(24).maxOfOrNull { it.uv } ?: 0.0), now = now, valueColor = { uvColor(it) }, onPick = pick) }
@@ -249,7 +252,7 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
                 item {
                     val h = pickedHour(); val at = h?.time ?: now
                     val hpa = h?.pressure ?: c.pressure; val was = f.hours.lastOrNull { it.time <= at - 3 * 3600 }?.pressure
-                    Hero(u.press(hpa), pickedWhen() + pressureTrend(f.hours, at).label) { Barometer(glided(hpa), was?.let { glided(it) }, sweep, 260.dp) }
+                    Hero(u.press(hpa), pickedWhen() + pressureTrend(f.hours, at).label) { OwnScope { Barometer(glided(hpa), was?.let { glided(it) }, sweep, 260.dp) } }
                 }
                 item {
                     Chart(f.hours.filter { it.time >= now - 12 * 3600 && it.time <= now + 36 * 3600 }.map { Pt(it.time, it.pressure) },
@@ -260,9 +263,11 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
             }
             Metric.VISIBILITY -> {
                 // a terrain going into the distance, the fog as thick as it's hard to see
+                // (a forecast without it, the stand-in's: said so, not "0 m · Fog")
+                if (c.visibility == null) { item { EmptyState("visibility", "No Visibility in This Forecast") }; return@PageList }
                 item {
-                    val v = pickedHour()?.visibility ?: c.visibility ?: 0.0
-                    FogTerrain(glided(v), sweep) {
+                    val v = pickedHour()?.visibility ?: c.visibility
+                    FogTerrain(v, sweep) {
                         Txt(u.dist(v), 44f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
                         Txt(pickedWhen() + visibilityWord(v), 15f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 2)
                     }
@@ -343,6 +348,8 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
 private fun SunScrub(f: Forecast, ti: Int, now: Long, h24: Boolean, sweep: () -> Float) {
     val today = f.days[ti]
     val start = LocalDate.parse(today.date).atStartOfDay(f.zone).toEpochSecond()
+    // (midnight to midnight as the day really is: 23 or 25 hours when the clocks change, not always 86,400 seconds)
+    val day = (LocalDate.parse(today.date).plusDays(1).atStartOfDay(f.zone).toEpochSecond() - start).toFloat()
     var at by remember { mutableLongStateOf(now) }
     val atNow = kotlin.math.abs(at - now) < 300
     val up = sunProgress(at, today.sunrise, today.sunset) != null
@@ -350,7 +357,7 @@ private fun SunScrub(f: Forecast, ti: Int, now: Long, h24: Boolean, sweep: () ->
         (if (today.sunrise > 0 && today.sunset > 0) " · sunrise ${clock(today.sunrise, f.zone, h24)}, sunset ${clock(today.sunset, f.zone, h24)}" else "")) {
         Column {
             SunArc(f, ti, at, h24, sweep, Modifier.fillMaxWidth().height(210.dp))
-            Scrubber((at - start) / 86_400f, { v -> at = start + (v * 86_400).toLong() }, "Midnight", "Midnight", (now - start) / 86_400f, state = clock(at, f.zone, h24))
+            Scrubber((at - start) / day, { v -> at = start + (v * day).toLong() }, "Midnight", "Midnight", (now - start) / day, state = clock(at, f.zone, h24))
         }
     }
 }

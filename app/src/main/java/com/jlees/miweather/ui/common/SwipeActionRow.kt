@@ -44,15 +44,11 @@ import kotlin.math.roundToInt
  * the accent colour with a pencil for edit. Both grow the same way as the row moves, and the icon pops once the swipe
  * has gone far enough to act.
  *
- * @param askDelete the delete swipe asks first: the row is held where it was let go (its red panel solid) and this
- *   gets the answer's callback. No: the row slides back; yes: it's left for the list to remove. Without it, the row
- *   slides away and [onDelete] runs.
  * @param rowHeight the row's height, or null to fit its content (rows that grow, like a download with a progress bar)
  */
 @Composable
 fun SwipeActionRow(
     rowHeight: Dp?, onDelete: () -> Unit, modifier: Modifier = Modifier, onEdit: (() -> Unit)? = null,
-    askDelete: ((answer: (Boolean) -> Unit) -> Unit)? = null,
     /** The right swipe's icon and screen-reader name (mi. Weather: pin). */
     editIcon: String = "edit", editLabel: String = "Edit",
     /** The left swipe's screen-reader name, in the app's own word for it (mi. Weather's places: Remove). */
@@ -91,14 +87,15 @@ fun SwipeActionRow(
                     if (tx <= 0) 0f else interp(reach(), listOf(0f, 0.35f, 1f, 1.15f), listOf(0.4f, 1f, 1f, 1.25f))
                 }
             }
+            // screen readers can't swipe: the same actions, as accessibility actions, handed to the row inside
+            // ([swipeActions]: on its own node, where TalkBack lands; on this one, outside the row's merged node, they
+            // were out of reach), and kept here for a row that doesn't take them
+            val actions = listOfNotNull(
+                CustomAccessibilityAction(deleteLabel) { onDelete(); true },
+                onEdit?.let { edit -> CustomAccessibilityAction(editLabel) { edit(); true } },
+            )
             Box(
-                // screen readers can't swipe: the same actions, as accessibility actions on the row
-                Modifier.semantics {
-                    customActions = listOfNotNull(
-                        CustomAccessibilityAction(deleteLabel) { onDelete(); true },
-                        onEdit?.let { edit -> CustomAccessibilityAction(editLabel) { edit(); true } },
-                    )
-                }.offset { IntOffset(tx.roundToInt(), 0) }.draggable(
+                Modifier.semantics { customActions = actions }.offset { IntOffset(tx.roundToInt(), 0) }.draggable(
                     rememberDraggableState { d ->
                         if (deleting) return@rememberDraggableState
                         tx = (tx + d).coerceAtMost(if (onEdit != null) Float.MAX_VALUE else 0f)
@@ -110,10 +107,6 @@ fun SwipeActionRow(
                     onDragStopped = { v ->
                         armed = false
                         when {
-                            askDelete != null && swipeFinishes(-tx / wPx, 0.25f, -v, 1200f, 0.08f) -> {
-                                deleting = true // held, and not draggable, while you're asked
-                                askDelete { yes -> if (!yes) { deleting = false; springBack(0f) } }
-                            }
                             // (a flick back keeps the row, however far it had gone)
                             swipeFinishes(-tx / wPx, 0.25f, -v, 1200f, 0.08f) -> {
                                 deleting = true
@@ -128,14 +121,24 @@ fun SwipeActionRow(
                         }
                     },
                 ),
-            ) { content() }
+            ) { androidx.compose.runtime.CompositionLocalProvider(LocalSwipeActions provides actions) { content() } }
         }
     }
 }
 
+/** A [SwipeActionRow]'s actions, for the row inside it to carry on its own node ([swipeActions]). */
+val LocalSwipeActions = androidx.compose.runtime.compositionLocalOf<List<CustomAccessibilityAction>> { emptyList() }
+
+/** The [SwipeActionRow] around this row's actions (Remove, Move to Top) on this node: where TalkBack lands on a merged row. */
+@Composable
+fun Modifier.swipeActions(): Modifier {
+    val a = LocalSwipeActions.current
+    return if (a.isEmpty()) this else semantics { customActions = a }
+}
+
 /**
  * Springs the row back to rest without crossing it: an overshoot would flash the other side's panel (or move a row
- * toward a side that has no action, like history's right).
+ * toward a side that has no action, like a place row's right without Move to Top).
  */
 private suspend fun settle(from: Float, velocity: Float, set: (Float) -> Unit) {
     if (from == 0f) return

@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 
 /**
- * Something just deleted that can be put back: [message] ("Tab closed") and how to [undo] it; or, with another [action]
+ * Something just deleted that can be put back: [message] ("Place removed") and how to [undo] it; or, with another [action]
  * ("View"), something just done and where to go next; or, with no action, just a notice ("Link copied"). [ok]: a success
  * (it gets a check) rather than a problem. [ms]: how long it stays (else the bar's own time).
  */
@@ -49,7 +49,7 @@ object Notices {
 }
 
 /**
- * "Tab closed · Undo": grows out of its middle, shown for [showMs] after something is deleted, then [onTimeout] (the deletion stands).
+ * "Place removed · Undo": grows out of its middle, shown for [showMs] after something is deleted, then [onTimeout] (the deletion stands).
  * Each new [undo] restarts the timer. Nothing shows while it's null.
  */
 @Composable

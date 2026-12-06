@@ -3,6 +3,7 @@
 // (every notification, all about where you are, and the background check they and the widget need).
 package com.jlees.miweather.ui.settings
 
+import kotlinx.coroutines.flow.drop
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,7 +47,7 @@ fun unitsSection(vm: WeatherViewModel): SettingsSection {
 /** Settings › Forecast: where the forecast comes from, and its summary. */
 fun forecastSection(vm: WeatherViewModel) = SettingsSection("forecast", "Forecast", "cloud", "Where the forecast comes from and how it's summed up", listOf(
     SettingsRow("Model", "forecast model blend best match met norway yr national weather service nws open-meteo accuracy accurate source median providers") {
-        ChoiceItem("public", "Model", "Open-Meteo with MET Norway and, in the US, the National Weather Service, or Open-Meteo alone", vm.settings.forecastModel) {
+        ChoiceItem("public", "Model", "Open-Meteo averaged with MET Norway and the NWS, or Open-Meteo alone", vm.settings.forecastModel) {
             vm.updateSettings { copy(forecastModel = it) }
         }
     },
@@ -174,6 +175,11 @@ private fun DailyTime(vm: WeatherViewModel) {
         vm.ask = com.jlees.miweather.Ask("Daily Forecast Time", "", "Set", below = {
             val state = androidx.compose.material3.rememberTimePickerState(m / 60, m % 60, h24)
             picked[0] = state
+            // a tick each step the hand or a field moves (the user's ask, 2026-12-06), as a clock's
+            val haptics = com.jlees.miweather.ui.common.LocalHaptics.current
+            androidx.compose.runtime.LaunchedEffect(state) {
+                androidx.compose.runtime.snapshotFlow { state.hour * 60 + state.minute }.drop(1).collect { haptics?.tick() }
+            }
             androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { androidx.compose.material3.TimePicker(state) }
         }) { picked[0]?.let { s -> vm.updateSettings { copy(dailyAt = s.hour * 60 + s.minute) } } }
     }, trailing = { Txt(label, 14f, ui.cs.onSurfaceVariant, ui.semibold) })

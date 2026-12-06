@@ -104,7 +104,12 @@ data class Units(val temp: TempUnit, val wind: WindUnit, val rain: RainUnit, val
         // (the "under" written as the numbers beside it are, in the phone's locale: "<0.1 mm" sat by "0,4 mm")
         return if (rain == RainUnit.IN) (if (v > 0 && v < 0.01) "<%.2f in".format(0.01) else "%.2f in".format(v)) else (if (v > 0 && v < 0.1) "<%.1f mm".format(0.1) else "%.1f mm".format(v))
     }
-    fun snowAmount(cm: Double) = if (rain == RainUnit.IN) "%.1f in".format(cm / 2.54) else "%.1f cm".format(cm)
+    // (as rainAmount: a dusting under what one decimal shows is "<0.1", not "0.0 in")
+    fun snowAmount(cm: Double): String {
+        val v = if (rain == RainUnit.IN) cm / 2.54 else cm
+        val unit = if (rain == RainUnit.IN) "in" else "cm"
+        return if (v > 0 && v < 0.1) "<%.1f $unit".format(0.1) else "%.1f $unit".format(v)
+    }
     fun press(hpa: Double) = when (pressure) {
         PressureUnit.HPA -> "${hpa.roundToInt()} hPa"
         PressureUnit.INHG -> "%.2f inHg".format(pressure.of(hpa))
@@ -226,7 +231,7 @@ fun dewComfort(dewC: Double): String = when {
 }
 
 fun visibilityWord(m: Double): String = when {
-    m < 1000 -> "Fog: under a kilometer"
+    m < 1000 -> "Fog"
     m < 4000 -> "Poor"
     m < 10000 -> "Moderate"
     m < 20000 -> "Good"
@@ -293,13 +298,16 @@ fun outlook(f: Forecast, now: Long, u: Units, clock: (Long) -> String): String {
     val today = dateAt(now, f.zone)
     fun at(t: Long) = clock(t) + if (dateAt(t, f.zone) != today) " tomorrow" else ""
     val next = f.hours.filter { it.time + 3600 > now }.take(24)
-    val wet = next.firstOrNull { it.pop >= 50 && precipWord(it.code) != null } ?: next.firstOrNull { it.pop >= 60 }
-    if (wet != null) {
-        val word = precipWord(wet.code) ?: "Rain"
-        val stop = next.dropWhile { it !== wet }.firstOrNull { it.pop < 30 }
+    // (the rain block's own rule, [rainSpell], so the line and the block never disagree: "Dry for the next 24 hours" sat
+    // over "Rain until about 4:00 PM" while it drizzled, found 2026-12-06)
+    rainSpell(f, now, within = 23)?.let { s ->
+        val word = precipWord(s.firstHour.code) ?: if (s.snow) "Snow" else "Rain"
+        val easing = s.ends?.let { ", easing by ${at(it)}" } ?: " for the next several hours"
         return when {
-            wet.time <= now -> if (stop != null) "$word, easing by ${at(stop.time)}" else "$word for the next several hours"
-            else -> "$word likely from ${at(wet.time)}"
+            s.falling -> word + easing
+            s.chance < 50 -> "Chance of ${word.lowercase()} around ${at(maxOf(s.starts, now))}" // (a small chance isn't "likely")
+            s.starts <= now -> "$word likely now$easing"
+            else -> "$word likely from ${at(s.starts)}"
         }
     }
     val maybe = next.firstOrNull { it.pop >= 30 }
@@ -643,7 +651,9 @@ private fun wet(h: Hour) = h.precip >= 0.2 || h.pop >= 60
  */
 fun rainSoon(f: Forecast, now: Long): Hour? {
     val cur = f.hours.lastOrNull { it.time <= now } ?: return null
-    if (wet(cur)) return null
+    // (raining now as the rain block has it: what's measured, or the hour bringing some; a likely but dry hour isn't, and
+    // made Rain Soon wait for the rain to have started)
+    if (cur.precip >= 0.2 || (f.current.precip > 0 && now - f.current.time < 3600)) return null
     return f.hours.firstOrNull { it.time > now && it.time <= now + 90 * 60 && wet(it) }
 }
 
@@ -681,6 +691,146 @@ fun rainToldNear(sent: List<String>, id: String, starts: Long): Boolean = sent.a
 
 /** Whether [h] brings snow rather than rain (its weather code is a snowy one). */
 fun snowy(h: Hour) = isSnow(h.code)
+
+// ---- the rain block above the next 24 hours (home/RainBlock.kt; the user's ask, 2026-12-06)
+
+/**
+ * A spell of rain or snow at the place, from the forecast's hours: [falling] now or not; [starts] when it begins (unix
+ * seconds; now when it's falling); [ends] when it stops (the first dry hour; null: not within the next day); [total] mm
+ * over it; [peak] its wettest hour; [chance] its likeliest hour's chance; [snow] mostly snow.
+ */
+data class RainSpell(val falling: Boolean, val starts: Long, val ends: Long?, val total: Double, val peak: Hour, val chance: Int, val snow: Boolean, val firstHour: Hour)
+
+/** The rain or snow falling at [now], or the next spell starting within [within] hours; null when it's dry that long. */
+fun rainSpell(f: Forecast, now: Long, within: Int = 12): RainSpell? {
+    val hours = upcoming(f, now).take(25) // (the current hour first)
+    if (hours.isEmpty()) return null
+    // (falling: rain measured now, or the hour now bringing some; a likely but dry hour is a spell starting now, with its chance)
+    val falling = (f.current.precip > 0 && now - f.current.time < 3600) || hours[0].precip >= 0.2
+    val a = if (falling) 0 else hours.indexOfFirst(::wet).takeIf { it in 0..within } ?: return null
+    var b = a
+    while (b + 1 < hours.size && wet(hours[b + 1])) b++
+    val spell = hours.subList(a, b + 1)
+    // (the hours running out before a day is up isn't "a day or more": it lasts at least to the last one known)
+    val ends = hours.getOrNull(b + 1)?.time ?: if (hours[b].time + 3600 >= now + 24 * 3600) null else hours[b].time + 3600
+    return RainSpell(falling, if (falling) now else hours[a].time, ends, spell.sumOf { it.precip },
+        spell.maxBy { it.precip }, spell.maxOf { it.pop }, spell.count { isSnow(it.code) } * 2 > spell.size, spell.first())
+}
+
+/** How hard rain or snow falls at [mm] an hour, in everyday words (the usual limits: 2.5 and 7.6 mm an hour). */
+fun rainIntensity(mm: Double, snow: Boolean = false): String =
+    if (snow) when { mm < 1.0 -> "Light"; mm < 2.5 -> "Moderate"; else -> "Heavy" } // (snow by its water: 2 mm an hour is heavy snow)
+    else when { mm < 2.5 -> "Light"; mm < 7.6 -> "Moderate"; else -> "Heavy" }
+
+/**
+ * The rain block's two lines: when it starts or stops, then how hard, how much and how likely. The radar's own timing
+ * ([arrival], radar/Arrival.kt's words as [arrivalSaid]) comes first when it has some; else the forecast's [spell]. Null:
+ * nothing to say.
+ */
+fun rainBlockLines(spell: RainSpell?, arrivalSaid: String?, snowByRadar: Boolean, now: Long, u: Units, clockOf: (Long) -> String): Pair<String, String>? {
+    val what = if (spell?.snow ?: snowByRadar) "Snow" else "Rain"
+    val head = arrivalSaid ?: when {
+        spell == null -> return null
+        spell.falling -> spell.ends?.let { "$what until about ${clockOf(it)}" } ?: "$what for the next day or more"
+        else -> "$what from around ${clockOf(spell.starts)}" + (spell.ends?.let { " until about ${clockOf(it)}" } ?: ", for a day or more")
+    }
+    val detail = spell?.let { s ->
+        // (under what the units can show: "just a trace", not "about <0.01 in in all")
+        val amount = if (s.snow) u.snowAmount(s.total * 0.7).let { if (it.startsWith("<")) "just a trace" else "about $it of snow in all" }
+            else u.rainAmount(s.total).let { if (s.total < 0.1 || it.startsWith("<")) "just a trace" else "about $it in all" }
+        // (falling: how hard now, and later if it gets harder; no chance to give, it's here. Coming: how likely, and how hard)
+        if (s.falling) {
+            val nowWord = rainIntensity(s.firstHour.precip, s.snow) // (a spell falling now starts with the hour now)
+            val later = s.peak.takeIf { it.time > now && rainIntensity(it.precip, s.snow) != nowWord }?.let { ", ${rainIntensity(it.precip, s.snow).lowercase()} around ${clockOf(it.time)}" }.orEmpty()
+            "$nowWord now$later · $amount"
+        } else "${s.chance}% chance · ${rainIntensity(s.peak.precip, s.snow).lowercase()} at its heaviest, around ${clockOf(s.peak.time)} · $amount"
+    } ?: "Seen on the radar; the forecast didn't expect it"
+    return head to detail
+}
+
+// ---- an alert's page (pages/AlertScene.kt; the user's ask, 2026-12-06)
+
+/** What an alert is about, for the scene behind its page: by its name, and a statement's by what it talks about. */
+enum class AlertKind { TORNADO, HURRICANE, STORM, WIND, FLOOD, SURF, HEAT, SNOW, BLIZZARD, AVALANCHE, ICE, COLD, FOG, FIRE, SMOKE, DUST, VOLCANO, EARTHQUAKE, MARINE, CIVIL, OTHER }
+
+/**
+ * The scene for an alert named [event] whose text is [text]: every kind NWS issues has one (weather, sea, fire, quakes
+ * and ash, and civil emergencies); a statement or an outlook by what it talks about; anything else, a plain one.
+ */
+fun alertKind(event: String, text: String): AlertKind {
+    val e = event.lowercase(); val t = text.lowercase()
+    fun String.has(vararg w: String) = w.any { it in this } // (NWS's own names: "Ashfall" has "ash")
+    // (a statement's text by whole words, with their endings: "gusts" and "gusty", not "August", "policy" or "surface")
+    fun String.says(vararg w: String) = w.any { Regex("\\b" + Regex.escape(it) + "(s|es|y|ed|ing)?\\b").containsMatchIn(this) }
+    return when {
+        e.has("tornado") -> AlertKind.TORNADO
+        e.has("hurricane", "typhoon", "tropical storm", "tropical depression") && !e.has("hurricane force") -> AlertKind.HURRICANE
+        e.has("thunderstorm") -> AlertKind.STORM
+        e.has("tsunami", "rip current", "high surf", "beach hazard", "sneaker wave") -> AlertKind.SURF
+        e.has("flood", "hydrologic", "storm surge") -> AlertKind.FLOOD
+        e.has("heat") -> AlertKind.HEAT
+        e.has("blizzard", "snow squall") -> AlertKind.BLIZZARD
+        e.has("avalanche") -> AlertKind.AVALANCHE
+        e.has("winter", "snow", "lake effect") -> AlertKind.SNOW
+        e.has("freezing fog") -> AlertKind.FOG
+        e.has("ice storm", "freezing") -> AlertKind.ICE
+        e.has("wind chill", "cold", "freeze", "frost") -> AlertKind.COLD
+        e.has("fog") -> AlertKind.FOG
+        e.has("red flag", "fire") -> AlertKind.FIRE
+        e.has("smoke", "air quality", "air stagnation") -> AlertKind.SMOKE
+        e.has("ash", "volcan") -> AlertKind.VOLCANO
+        e.has("dust") -> AlertKind.DUST
+        e.has("earthquake") -> AlertKind.EARTHQUAKE
+        e.has("gale", "hurricane force", "storm warning", "hazardous seas", "small craft", "marine", "low water", "seas") -> AlertKind.MARINE
+        e.has("wind") -> AlertKind.WIND
+        e.has("civil", "emergency", "evacuation", "shelter", "abduction", "blue alert", "law enforcement", "hazardous materials",
+            "nuclear", "radiological", "911", "danger") -> AlertKind.CIVIL
+        // statements, outlooks and the rest: by what they talk about
+        t.says("tornado", "funnel cloud") -> AlertKind.TORNADO
+        t.says("hurricane", "tropical storm") -> AlertKind.HURRICANE
+        t.says("thunderstorm", "lightning") -> AlertKind.STORM
+        t.says("flood") -> AlertKind.FLOOD
+        t.says("blizzard", "whiteout") -> AlertKind.BLIZZARD
+        t.says("snow") -> AlertKind.SNOW
+        t.says("freezing rain", "black ice", "icy") -> AlertKind.ICE
+        t.says("wind chill", "frost", "freeze") -> AlertKind.COLD
+        t.says("gust", "wind") -> AlertKind.WIND
+        t.says("heat") -> AlertKind.HEAT
+        t.says("fog") -> AlertKind.FOG
+        t.says("fire") -> AlertKind.FIRE
+        t.says("smoke") -> AlertKind.SMOKE
+        t.says("dust") -> AlertKind.DUST
+        t.says("rip current", "surf") -> AlertKind.SURF
+        else -> AlertKind.OTHER
+    }
+}
+
+/**
+ * The line an alert's page starts with: its "* WHAT..." part when it has one (warnings, watches, advisories), else its
+ * first sentence (statements), on one line, at most about 240 characters.
+ */
+fun alertSummary(description: String, headline: String): String {
+    val parts = description.split("\n\n").map { it.trim() }
+    val what = parts.firstOrNull { it.startsWith("* WHAT") }?.substringAfter("...")
+    // (storm-based warnings, tornado and severe thunderstorm, have no WHAT: their "* At 558 PM EST, a severe thunderstorm
+    // capable of producing a tornado was located…" says it, else their "HAZARD...")
+    val at = parts.firstOrNull { it.startsWith("* At ") }?.removePrefix("* ")?.let { p -> firstSentence(p) }
+    val hazard = parts.firstOrNull { it.startsWith("HAZARD...") }?.substringAfter("...")
+    // (a statement's first sentence: not its "...HEADLINE..." line, which repeats the name, nor a product code ("TORFFC")
+    // or the "…has issued a" lead-in)
+    val first = what ?: at ?: hazard ?: parts.firstOrNull { p ->
+        p.isNotBlank() && !p.startsWith("*") && !p.startsWith("...") && p != p.uppercase() && !p.trimEnd().endsWith("issued a")
+    }?.let { p -> firstSentence(p) }
+    val line = (first ?: headline).replace(Regex("\\s+"), " ").trim()
+    return if (line.length <= 240) line else line.take(237).substringBeforeLast(' ') + "…"
+}
+
+/** [p]'s first sentence, ending in a full stop: not cut at "St. Louis", "U.S. Highway 50" or "6 p.m. Thursday". */
+private fun firstSentence(p: String): String =
+    p.split(Regex("(?<!\\b(?:St|Ft|Mt|Pt|Mr|Dr|[A-Z]|U\\.S|a\\.m|p\\.m))\\.\\s+(?=[A-Z])")).first().trim().let { if (it.endsWith(".")) it else "$it." }
+
+/** An alert's areas ("Sedgwick; Butler; Harvey"), one each, as NWS lists them. */
+fun alertAreas(area: String): List<String> = area.split(';').map { it.trim() }.filter { it.isNotEmpty() }
 
 /** Whether a WMO weather code is snow (snow fall, grains, showers). */
 fun isSnow(code: Int) = code in 71..77 || code == 85 || code == 86
@@ -748,7 +898,7 @@ fun skyLook(c: Current): SkyLook {
     val fog = foggy(c.code, c.visibility)
     return SkyLook(
         rain, snow, fog,
-        stars = !c.isDay && c.cloud < 60 && rain == 0f && snow == 0f,
+        stars = !c.isDay && c.cloud < 60 && rain == 0f && snow == 0f && !fog,
         sun = c.isDay && c.cloud < 80 && rain == 0f && snow == 0f && !fog,
         storm = c.code in 95..99,
         clouds = (c.cloud / 100f).coerceIn(0f, 1f),

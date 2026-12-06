@@ -1,8 +1,8 @@
 // Debug installs only: saved sample answers from the weather services (the debug build's assets, samples/), used instead
 // of asking them, so testing (looks, the blend, the radar's hour ahead) never spends their free limits. Settings ›
 // Developer › Live Weather Data (debug installs only) turns it off. Any place gets the nearest sample city's weather,
-// moved on by whole days to today, so its hours and days line up with now. The radar (RainViewer) stays live: its
-// pictures are kept on the phone as it's used. Fill or refresh the samples with scripts/fetch_samples.py.
+// moved on by whole days to today, so its hours and days line up with now. Nothing else is asked either: the radar,
+// (Http.bytes), GitHub and the geocoder too (Updates, WhatsNew and Locate check it). Fill or refresh the samples with scripts/fetch_samples.py.
 package com.jlees.miweather.weather
 
 import android.content.res.AssetManager
@@ -19,7 +19,7 @@ object Samples {
     @Volatile var on = false
     @Volatile private var assets: AssetManager? = null
 
-    /** A sample city: its folder under samples/, where it is, and whether it has the NWS's answers (US). */
+    /** A sample city: its folder under samples/, and where it is. */
     private class City(val dir: String, val lat: Double, val lon: Double)
 
     private val cities: List<City> by lazy {
@@ -49,7 +49,9 @@ object Samples {
         val s = shiftFor(current.time, now / 1000); val days = s / 86_400
         fun t(v: Long) = if (v == 0L) 0L else v + s
         return copy(
-            fetchedAt = now, current = current.copy(time = current.time + s),
+            // (its current conditions are now's, whatever the time: a sample's "current" an hour or more old read as old news,
+            // and what depends on it, the rain block, Rain Arrival, came and went with the clock)
+            fetchedAt = now, current = current.copy(time = now / 1000),
             hours = hours.map { it.copy(time = it.time + s) },
             days = this.days.map { it.copy(date = LocalDate.parse(it.date).plusDays(days).toString(), sunrise = t(it.sunrise), sunset = t(it.sunset)) },
         )
@@ -70,8 +72,15 @@ object Samples {
     fun nwsHourly(lat: Double, lon: Double): Triple<String, String?, List<PointHour>> =
         Triple("sample", null, Nws.parseHourly(nearest(lat, lon, "nws_hourly.json")).movedOn())
 
-    fun alerts(lat: Double, lon: Double): Alerts =
-        Alerts(System.currentTimeMillis(), runCatching { Nws.parseAlerts(nearest(lat, lon, "alerts.json")) }.getOrDefault(emptyList()))
+    // (test alerts read as begun an hour ago, whenever it is: kept as they were written, they'd long have ended)
+    fun alerts(lat: Double, lon: Double): Alerts {
+        val list = runCatching { Nws.parseAlerts(nearest(lat, lon, "alerts.json")) }.getOrDefault(emptyList())
+        val now = System.currentTimeMillis() / 1000
+        return Alerts(System.currentTimeMillis(), list.map { a ->
+            val s = a.onset?.let { now - 3600 - it } ?: 0L
+            a.copy(onset = a.onset?.plus(s), expires = a.expires?.plus(s), ends = a.ends?.plus(s))
+        })
+    }
 
     private fun List<PointHour>.movedOn(): List<PointHour> {
         val s = firstOrNull()?.let { shiftFor(it.time) } ?: return this

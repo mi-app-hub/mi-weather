@@ -31,7 +31,9 @@ abstract class WeatherWidget : AppWidgetProvider() {
     override fun onEnabled(ctx: Context) { Widgets.placedChanged(ctx); Widgets.checkSoon(ctx, manual = true) }
     override fun onDisabled(ctx: Context) = Widgets.placedChanged(ctx)
     override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action == Widgets.REFRESH) { Widgets.checkSoon(ctx, manual = true); return }
+        // (redrawn at once too, so the tap shows something: the hours move on, and the time it was updated; the fetch,
+        // within its 15 minutes, may have nothing new to ask for)
+        if (intent.action == Widgets.REFRESH) { Widgets.updateAll(ctx); Widgets.checkSoon(ctx, manual = true); return }
         super.onReceive(ctx, intent)
     }
 }
@@ -105,7 +107,8 @@ object Widgets {
                     v.setTextViewText(R.id.temp, u.t(c.temp))
                     SymbolRes[condition(c.code).symbol(c.isDay)]?.let { v.setImageViewResource(R.id.sky, it) }
                     v.setTextViewText(R.id.cond, condition(c.code).label)
-                    v.setTextViewText(R.id.range, if (small) "H ${u.t(day.hi)} L ${u.t(day.lo)}" else "H ${u.t(day.hi)} L ${u.t(day.lo)} · Feels ${u.t(c.feels)}")
+                    // (as the previews show it, the same in each: "H 78° · L 61°")
+                    v.setTextViewText(R.id.range, if (small) "H ${u.t(day.hi)} · L ${u.t(day.lo)}" else "H ${u.t(day.hi)} · L ${u.t(day.lo)} · Feels ${u.t(c.feels)}")
                 }
                 if (!small) {
                     // as many hours as fit the widget's width (about 56dp each in Today, 48 in Next Hours, up to 12): its

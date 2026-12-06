@@ -81,9 +81,11 @@ fun RadarGlance(vm: WeatherViewModel, p: Place, modifier: Modifier = Modifier) {
     }
     // drawn on the graphics chip (GPU Acceleration), else once on the processor
     // the map: the radar's own (Basemap.kt), on the phone
-    var basemap by remember { mutableStateOf(Basemaps.loadedNow()) }
+    // (the map as it is now: a download or removal in Settings reaches it at once)
+    val basemap = Basemaps.loadedNow()
+    val typeface = androidx.compose.ui.platform.LocalFontFamilyResolver.current.resolve(ui.font).value as? android.graphics.Typeface
     val mapPicture = remember { MapPicture() }
-    LaunchedEffect(Unit) { if (basemap == null) basemap = withContext(Dispatchers.IO) { Basemaps.get(ctx) } }
+    LaunchedEffect(basemap == null) { if (basemap == null) withContext(Dispatchers.IO) { Basemaps.get(ctx) } }
     val gpu = remember(set, useGpu) { if (gpuMorph && useGpu) set?.let(::GpuMorph) else null }
     var picture by remember { mutableStateOf<Pair<RainBlobs, android.graphics.Bitmap>?>(null) }
     LaunchedEffect(set, ramp, useGpu) {
@@ -103,7 +105,9 @@ fun RadarGlance(vm: WeatherViewModel, p: Place, modifier: Modifier = Modifier) {
         val world = tileDp * 2.0.pow(CARD_ZOOM.toDouble())
         val zi = floor(CARD_ZOOM).toInt()
         basemap?.let { with(mapPicture) { drawMap(it, cx, cy, CARD_ZOOM, tileDp, ui.isDark, scope) } } // (a picture made once: every land, lake and road was drawn again at each redraw)
-        drawCoverage(tiles, scope, reach, cx, cy, CARD_ZOOM, tileDp, noaa, ui.isDark) // (shaded where the source has no radar)
+        // (the shade and the source's pictures only for the place showing: the cards either side, kept ready by the pager,
+        // asked for theirs too, unseen, against IEM's ask to be gentle and RainViewer's limit; found 2026-12-06)
+        if (showing) drawCoverage(tiles, scope, reach, cx, cy, CARD_ZOOM, tileDp, noaa, ui.isDark) // (shaded where the source has no radar)
         fun sx(x: Double) = ((x - cx) * world + size.width / 2).toFloat()
         fun sy(y: Double) = ((y - cy) * world + size.height / 2).toFloat()
         if (smooth) {
@@ -113,10 +117,10 @@ fun RadarGlance(vm: WeatherViewModel, p: Place, modifier: Modifier = Modifier) {
             } else picture?.let { (s, bmp) ->
                 drawIntoCanvas { it.nativeCanvas.drawBitmap(bmp, null, android.graphics.RectF(sx(s.area.left), sy(s.area.top), sx(s.area.right), sy(s.area.bottom)), paint) }
             }
-        } else originalFrames(rain, us, snow = snow).let { (frames, now) -> frames.getOrNull(now) }?.let { f ->
+        } else if (showing) originalFrames(rain, us, snow = snow).let { (frames, now) -> frames.getOrNull(now) }?.let { f ->
             tileLayer(tiles, scope, cx, cy, CARD_ZOOM, f.z(zi), tileDp, 0.85f, covers = f.covers, url = f.url)
         }
-        basemap?.let { drawMapLabels(it, cx, cy, CARD_ZOOM, tileDp, ui.isDark) }
+        basemap?.let { drawMapLabels(it, cx, cy, CARD_ZOOM, tileDp, ui.isDark, typeface = typeface, scale = ui.fontScale) }
         val o = Offset(size.width / 2, size.height / 2)
         drawCircle(Color.White, 7.dp.toPx(), o)
         drawCircle(dot, 4.5.dp.toPx(), o)

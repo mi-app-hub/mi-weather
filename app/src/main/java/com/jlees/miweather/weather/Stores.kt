@@ -26,7 +26,7 @@ class PlaceStore(private val store: JsonStore) {
     private val ser = ListSerializer(Place.serializer())
     val saver = Saver(300, { places }) { store.write("places", ser, it) }
 
-    fun load() { set(store.read("places", ser).orEmpty().distinctBy { it.id }) }
+    fun load() { set(store.read("places", ser).orEmpty().distinctBy { it.id }); saver.loaded() }
 
     operator fun get(id: String?) = places.firstOrNull { it.id == id }
 
@@ -54,12 +54,26 @@ class PlaceStore(private val store: JsonStore) {
     @Synchronized fun addAll(ps: List<Place>) { set((places + ps).distinctBy { it.id }) }
 }
 
+/** Where the moved places' list is written (ForecastStore.movedAway): one write at a time, in order. */
+private val movedWrites = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "moved").apply { isDaemon = true } }
+
 class ForecastStore(private val store: JsonStore) {
     val forecasts = mutableStateMapOf<String, Forecast>()
     val air = mutableStateMapOf<String, Air>()
     val alerts = mutableStateMapOf<String, Alerts>()
     /** The other sources' forecasts (MET Norway, the NWS), kept between fetches: Blend's, and the stand-in for Open-Meteo. */
     val others = mutableStateMapOf<String, OtherForecasts>()
+    /**
+     * Places that moved (My Location's new fix far from the last) since their forecast, air and alerts were fetched: those
+     * stay on screen until the new spot's replace them, and are due now however fresh. Saved ("moved"), so a process
+     * started after the move (the background check's, mostly) doesn't take the old spot's data for the new one's.
+     */
+    val movedAway: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet())
+    // (a few ids, written in order off the caller's thread: the app calls it on the main thread, and a write is synced)
+    // (copied as it's written, so writes queued from two threads can't land older last)
+    private fun saveMoved() = movedWrites.execute { store.putList("moved", String.serializer(), synchronized(movedAway) { movedAway.toList() }) }
+    /** Waits for the moved list's writes queued so far (tests). */
+    internal fun flushMoved() { movedWrites.submit {}.get() }
     /** Radar frames: memory only, they're good for ten minutes. */
     var radar by mutableStateOf<Radar?>(null)
 
@@ -80,7 +94,9 @@ class ForecastStore(private val store: JsonStore) {
         store.read("air", aSer)?.let { air.putAll(it) }
         store.read("alerts", alSer)?.let { alerts.putAll(it) }
         store.read("others", oSer)?.let { others.putAll(it) }
+        movedAway.addAll(store.list("moved", String.serializer()))
         store.delete("climate") // (History & Records, removed: the copies it kept go too)
+        savers.forEach { it.loaded() }
     }
 
     /** A place gone for good: what was fetched for it goes too (every file has an owner). */
@@ -89,6 +105,31 @@ class ForecastStore(private val store: JsonStore) {
     }
 
     fun writeNow() = savers.forEach { it.writeNow() }
+
+    /**
+     * [id] moved far (My Location's new fix): what was fetched stays showing until the new spot's comes, and all of it's due
+     * now ([movedAway]); the other sources' forecasts, for one spot, go; and its alerts too when the new spot has none (out of
+     * the US they're never asked again, and the old spot's stayed up until they ended). One rule for the app and the
+     * background check (which deleted everything, and the page went blank: found 2026-12-06).
+     */
+    fun moved(id: String, usAlerts: Boolean) { movedAway += id; saveMoved(); others.remove(id); if (!usAlerts) alerts.remove(id) }
+
+    /** A forecast fetched for [id] kept, with the other sources' as they now are. */
+    fun keep(id: String, f: ForecastFetch) { forecasts[id] = f.forecast; others[id] = f.others }
+
+    /**
+     * A round of fetching for [id] done: its [extras] kept; and when a moved place's new forecast came ([gotForecast]),
+     * what's still the old spot's (air or alerts this round didn't bring) goes, and it's no longer moved. Every fetcher
+     * ends with this (the background check's forecast left it moved, and the app asked again within 15 minutes).
+     */
+    fun settled(id: String, gotForecast: Boolean, extras: Fetched?) {
+        extras?.let { put(id, it) }
+        if (gotForecast && movedAway.remove(id)) {
+            if (extras?.air == null) air.remove(id)
+            if (extras?.alerts == null) alerts.remove(id)
+            saveMoved()
+        }
+    }
 }
 
 /** The process's one copy of the saved data (the app, the background check and the widget all use it). */
@@ -135,11 +176,13 @@ enum class Part { FORECAST, AIR, ALERTS }
  */
 fun duePlace(p: Place, d: ForecastStore, force: Boolean, now: Long, blend: Boolean = true): Set<Part> {
     fun due(at: Long?, fresh: Long, force: Boolean) = force || at == null || now - at >= fresh
+    // (moved since they were fetched: everything's for where it was, so all of it's due)
+    val moved = p.id in d.movedAway
     return buildSet {
         val f = d.forecasts[p.id]
-        if (due(f?.fetchedAt, FORECAST_FRESH_MS, f != null && f.blended != blend)) add(Part.FORECAST)
-        if (due(d.air[p.id]?.fetchedAt, AIR_FRESH_MS, false)) add(Part.AIR)
-        if (p.usAlerts && due(d.alerts[p.id]?.fetchedAt, ALERTS_FRESH_MS, force)) add(Part.ALERTS)
+        if (due(f?.fetchedAt, FORECAST_FRESH_MS, moved || (f != null && f.blended != blend))) add(Part.FORECAST)
+        if (due(d.air[p.id]?.fetchedAt, AIR_FRESH_MS, moved)) add(Part.AIR)
+        if (p.usAlerts && due(d.alerts[p.id]?.fetchedAt, ALERTS_FRESH_MS, force || moved)) add(Part.ALERTS)
     }
 }
 
@@ -167,7 +210,7 @@ fun fetchForecast(
     p: Place, d: ForecastStore, force: Boolean, blend: Boolean, now: Long = System.currentTimeMillis(),
     limited: Boolean = Http.limited(OPEN_METEO_HOST),
     openMeteo: (Place) -> Forecast = { OpenMeteo.forecast(it.lat, it.lon) },
-    fetchOthers: (Place, OtherForecasts, Long) -> OtherForecasts = ::freshOthers,
+    fetchOthers: (Place, OtherForecasts, Long) -> OtherForecasts = { q, had, at -> freshOthers(q, had, at) },
 ): ForecastFetch? {
     if (Part.FORECAST !in duePlace(p, d, force, now, blend)) return null
     val had = d.others[p.id] ?: OtherForecasts()
@@ -176,7 +219,9 @@ fun fetchForecast(
     om.getOrNull()?.let { f -> return ForecastFetch(if (blend) blendForecast(f, others.usable(now)).copy(blended = true) else f, others) }
     // Open-Meteo unavailable: the others alone, in the place's time zone as last known (none known: the place's own
     // longitude's hour, never the phone's, which can be half a world away)
-    val zone = d.forecasts[p.id]?.zone ?: others.nwsZone?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
+    // (moved: what's saved is the old spot's, its zone and today's high and low not this one's)
+    val saved = d.forecasts[p.id]?.takeIf { p.id !in d.movedAway }
+    val zone = saved?.zone ?: others.nwsZone?.let { runCatching { java.time.ZoneId.of(it) }.getOrNull() }
         ?: java.time.ZoneOffset.ofHours(Math.round(p.lon / 15).toInt().coerceIn(-12, 14))
     val usable = others.usable(now)
     val failed = om.exceptionOrNull() ?: java.io.IOException("no forecast")
@@ -186,7 +231,6 @@ fun fetchForecast(
     // were made into a "new" forecast stamped now, over a better saved one, found 2026-12-05), and kept only when
     // newer than what's saved
     val madeAt = usable.minOfOrNull { (name, _) -> if (name == MET_NORWAY) others.metAt else others.nwsAt } ?: fail()
-    val saved = d.forecasts[p.id]
     if (saved != null && saved.fetchedAt >= madeAt) fail()
     // (its offset as at its stamp, which the zone's rules are checked against: Forecast.zone)
     val made = forecastFrom(usable, zone, p.lat, p.lon, now, blend)
@@ -204,11 +248,18 @@ fun fetchForecast(
 /** Open-Meteo's forecast host (its free limit is counted per network). */
 const val OPEN_METEO_HOST = "api.open-meteo.com"
 
-/** [had] brought up to date where it's due: MET Norway's every 3 hours at most, the NWS's (US places) hourly; failures keep what was. */
-private fun freshOthers(p: Place, had: OtherForecasts, now: Long): OtherForecasts {
+/**
+ * [had] brought up to date where it's due: MET Norway's every 3 hours at most (its terms), the NWS's (US places) hourly;
+ * failures keep what was. ([met] and [nws] are the sources as they are; tests stand them in.)
+ */
+internal fun freshOthers(
+    p: Place, had: OtherForecasts, now: Long,
+    met: (Place) -> List<PointHour> = { MetNo.forecast(it.lat, it.lon) },
+    nws: (Place, String?) -> Triple<String, String?, List<PointHour>> = { q, known -> Nws.hourly(q.lat, q.lon, known) },
+): OtherForecasts {
     var o = had
-    if (now - o.metAt >= MET_FRESH_MS) runCatching { MetNo.forecast(p.lat, p.lon) }.onSuccess { o = o.copy(metAt = now, met = it) }
-    if (p.usAlerts && now - o.nwsAt >= NWS_FRESH_MS) runCatching { Nws.hourly(p.lat, p.lon, o.nwsHourly) }
+    if (now - o.metAt >= MET_FRESH_MS) runCatching { met(p) }.onSuccess { o = o.copy(metAt = now, met = it) }
+    if (p.usAlerts && now - o.nwsAt >= NWS_FRESH_MS) runCatching { nws(p, o.nwsHourly) }
         .onSuccess { (url, zone, hours) -> o = o.copy(nwsAt = now, nws = hours, nwsHourly = url, nwsZone = zone ?: o.nwsZone) }
         // (failed: its address looked up again next time, in case the NWS moved the point)
         .onFailure { o = o.copy(nwsHourly = null) }
@@ -219,12 +270,15 @@ private fun freshOthers(p: Place, had: OtherForecasts, now: Long): OtherForecast
  * The rest, each only when due, each failing on its own: air quality and alerts (US places). Fetched after the forecast
  * so that shows first.
  */
-fun fetchExtras(p: Place, d: ForecastStore, force: Boolean, now: Long = System.currentTimeMillis(), airToo: Boolean = true): Fetched {
+fun fetchExtras(
+    p: Place, d: ForecastStore, force: Boolean, now: Long = System.currentTimeMillis(), airToo: Boolean = true,
+    air: (Place) -> Air = { OpenMeteo.air(it.lat, it.lon) }, alerts: (Place) -> Alerts = { Nws.alerts(it.lat, it.lon) },
+): Fetched {
     val due = duePlace(p, d, force, now)
     return Fetched(
         // ([airToo] false: Open-Meteo's forecast just failed, so its air quality isn't asked either; the NWS's alerts still are)
-        air = if (airToo && Part.AIR in due) runCatching { OpenMeteo.air(p.lat, p.lon) }.getOrNull() else null,
-        alerts = if (Part.ALERTS in due) runCatching { Nws.alerts(p.lat, p.lon) }.getOrNull() else null,
+        air = if (airToo && Part.AIR in due) runCatching { air(p) }.getOrNull() else null,
+        alerts = if (Part.ALERTS in due) runCatching { alerts(p) }.getOrNull() else null,
     )
 }
 

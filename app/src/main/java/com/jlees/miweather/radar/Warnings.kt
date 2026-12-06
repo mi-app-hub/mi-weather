@@ -113,6 +113,23 @@ private fun outlinesOf(warnings: List<MapWarning>): List<Outline> {
 /** How serious a kind of warning is, for drawing order: tornadoes on top. */
 private fun rank(event: String) = Nws.MAP_EVENTS.size - Nws.MAP_EVENTS.indexOf(event).let { if (it < 0) Nws.MAP_EVENTS.size else it }
 
+/** How near a warning has to be to show with Settings › Radar › Warnings › Near Me (km). */
+const val WARNINGS_NEAR_KM = 80.0
+
+/**
+ * The warnings the radar shows: the kinds not switched off ([hidden], NWS's event names), and with [near] (a spot's
+ * latitude, longitude) only those reaching within [WARNINGS_NEAR_KM] of it: its outline's box, widened by that much.
+ */
+fun shownWarnings(warnings: List<MapWarning>, hidden: Set<String>, near: Pair<Double, Double>?): List<MapWarning> = warnings.filter { w ->
+    if (w.event in hidden) return@filter false
+    val (lat, lon) = near ?: return@filter true
+    val dLat = WARNINGS_NEAR_KM / 111.0; val dLon = WARNINGS_NEAR_KM / (111.0 * kotlin.math.cos(Math.toRadians(lat)).coerceAtLeast(0.1))
+    w.rings.any { r ->
+        val lons = (0 until r.size / 2).map { r[2 * it] }; val lats = (0 until r.size / 2).map { r[2 * it + 1] }
+        lons.isNotEmpty() && lat in (lats.min() - dLat)..(lats.max() + dLat) && lon in (lons.min() - dLon)..(lons.max() + dLon)
+    }
+}
+
 /** The warning (still in force at [now]) whose outline holds the world point [wx], [wy], the most serious first; or null. */
 fun warningAt(warnings: List<MapWarning>, now: Long, wx: Double, wy: Double): MapWarning? =
     warnings.filter { (it.expires ?: Long.MAX_VALUE) >= now }.sortedByDescending { rank(it.event) }.firstOrNull { wn ->

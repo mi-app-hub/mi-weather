@@ -81,28 +81,36 @@ object Background {
         // Conditions) or tells you about it (Rain Soon, UV: My Location), its air only for the air and pollen notices
         // (nothing to keep up to date otherwise: the app refreshes itself when it's opened); each as gently as the app asks
         val blend = s.forecastModel == com.jlees.miweather.data.ForecastModel.BLEND
-        fun forecast(p: Place) = runCatching { fetchForecast(p, d.data, force = false, blend = blend)?.let { d.data.forecasts[p.id] = it.forecast; d.data.others[p.id] = it.others } }
-            .onFailure { d.data.keptFrom(p.id, it) }
+        // (kept only while it's still for where the place is: the app moving it meanwhile, it's for somewhere else)
+        fun forecast(p: Place) = runCatching { fetchForecast(p, d.data, force = false, blend = blend)?.takeIf { stillFor(p, d.places[p.id]) }?.also { d.data.keep(p.id, it) } }
+            .onFailure { if (stillFor(p, d.places[p.id])) d.data.keptFrom(p.id, it) }.getOrNull()
         // (the same place asked twice is fetched once: a forecast under 15 minutes old isn't asked for again)
-        if ((manual || s.backgroundUpdates) && Widgets.anyPlaced(ctx)) d.places.places.firstOrNull()?.let(::forecast)
+        val fetchedFor = mutableSetOf<String>() // (the places whose forecast came)
+        if ((manual || s.backgroundUpdates) && Widgets.anyPlaced(ctx)) d.places.places.firstOrNull()?.let { p -> if (forecast(p) != null) fetchedFor += p.id }
         val here = notifyPlace(d.places.places)
         var extras: Fetched? = null
         if (here != null) {
             // (the air and pollen notices need its forecast too: its time zone says when the morning is)
-            if (s.currentConditions || s.rainSoon || s.uvNotice || s.airNotice || s.pollenNotice) forecast(here)
+            // (not again when it was the widget's place, just fetched: moved, it's still "due" until it's settled)
+            if (here.id !in fetchedFor && (s.currentConditions || s.rainSoon || s.uvNotice || s.airNotice || s.pollenNotice)) { if (forecast(here) != null) fetchedFor += here.id }
             // (air quality and, when due, alerts, both kept: the alerts were fetched, thrown away and asked for again)
             if (s.airNotice || s.pollenNotice) extras = runCatching { fetchExtras(here, d.data, force = false) }.getOrNull()?.also { d.data.put(here.id, it) }
-            notices(ctx, s, here, d.data, now / 1000)
+            // (its new forecast came: settled now, so the notices read nothing of the old spot's; moved with nothing new: none)
+            if (here.id in fetchedFor) d.data.settled(here.id, true, extras)
+            if (here.id !in d.data.movedAway) notices(ctx, s, here, d.data, now / 1000)
         }
         if (s.severeAlerts) here?.takeIf { it.usAlerts }?.let { p ->
             // (asked only when due, once: they were asked again whenever they weren't due, and straight after a failure)
-            val got = extras ?: runCatching { fetchExtras(p, d.data, force = false, airToo = false) }.getOrNull()
-            (got?.alerts ?: d.data.alerts[p.id])?.let { al ->
+            val got = extras ?: runCatching { fetchExtras(p, d.data, force = false, airToo = false) }.getOrNull()?.also { extras = it }
+            // (never the spot you've left's: moved and nothing new, no notice)
+            (got?.alerts ?: d.data.alerts[p.id]?.takeIf { p.id !in d.data.movedAway })?.let { al ->
                 d.data.alerts[p.id] = al
                 active(al.list, now / 1000).filter(::notifiable)
                     .forEach { if (once(ctx, it.id)) Notify.alert(ctx, p, it) }
             }
         }
+        // (a moved place whose new forecast came: no longer moved, and what's still the old spot's goes; extras already kept)
+        fetchedFor.filter { it != here?.id }.forEach { id -> d.data.settled(id, true, null) } // (the widget's place; My Location's is already)
         d.data.writeNow()
         Widgets.updateAll(ctx)
         Notify.refreshCurrent(ctx)
@@ -121,7 +129,6 @@ object Background {
      * The notices about My Location [p] beyond alerts: Rain Soon once for each rain coming, and the air, UV and pollen
      * notices once a day each, in the morning at the place, only when it's bad (Rules.kt decides).
      */
-
     private fun notices(ctx: Context, s: Settings, p: Place, store: ForecastStore, now: Long) {
         val f = store.forecasts[p.id]
         val h24 = android.text.format.DateFormat.is24HourFormat(ctx)
@@ -163,7 +170,8 @@ object Background {
 
     /**
      * Settings › Update My Location: a new coarse fix while the app is closed (with "Allow all the time"), so My Location
-     * (and every notification) is where you are. Moved, its old forecast goes (it was for somewhere else) and the change is saved at once.
+     * (and every notification) is where you are. Moved, what was fetched stays showing until the new spot's comes (moved()),
+     * and the change is saved at once.
      */
     private fun follow(ctx: Context, d: WeatherData.Loaded, s: Settings) {
         if (!s.backgroundLocation || !com.jlees.miweather.location.Locate.allowedAlways(ctx)) return
@@ -173,7 +181,8 @@ object Background {
         if (!movedFar(was, p)) d.places.moveHere(wobbled(was, p))
         else {
             d.places.moveHere(p)
-            d.data.forecasts.remove(p.id); d.data.air.remove(p.id); d.data.alerts.remove(p.id); d.data.others.remove(p.id)
+            // (what was fetched for where you were stays showing until the new spot's comes, as in the app)
+            d.data.moved(p.id, p.usAlerts)
         }
         d.places.saver.writeNow()
         // moved (into the US or out of it, say): the check as often as it's now needed
@@ -192,7 +201,9 @@ object Background {
         val metered = runCatching { ctx.getSystemService(android.net.ConnectivityManager::class.java).isActiveNetworkMetered }.getOrDefault(false)
         val f = (if (s.wifiOnly && metered) null else runCatching { fetchForecast(p, d.data, force = false, blend = s.forecastModel == com.jlees.miweather.data.ForecastModel.BLEND) }
             .onFailure { d.data.keptFrom(p.id, it); d.data.writeNow() }.getOrNull())
-            ?.also { d.data.forecasts[p.id] = it.forecast; d.data.others[p.id] = it.others; d.data.writeNow() }?.forecast ?: d.data.forecasts[p.id] ?: return
+            ?.takeIf { stillFor(p, d.places[p.id]) }?.also { d.data.keep(p.id, it); d.data.settled(p.id, true, null); d.data.writeNow() }?.forecast
+            // (moved with nothing new: no morning notice for the spot you've left)
+            ?: d.data.forecasts[p.id]?.takeIf { p.id !in d.data.movedAway } ?: return
         val now = System.currentTimeMillis() / 1000
         val u = s.units()
         // no forecast for today (offline, and the saved one is too old): better no notification than a wrong day's

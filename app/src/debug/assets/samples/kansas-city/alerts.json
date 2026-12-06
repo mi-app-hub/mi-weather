@@ -1,9 +1,25 @@
 {
-    "@context": {
-        "@version": "1.1"
-    },
-    "type": "FeatureCollection",
-    "features": [],
-    "title": "Current watches, warnings, and advisories for 39.1 N, 94.58 W",
-    "updated": "2026-12-02T19:23:37+00:00"
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.3",
+    "status": "Actual",
+    "event": "Tornado Warning",
+    "headline": "Tornado Warning issued December 1 by NWS Sample Office",
+    "severity": "Extreme",
+    "urgency": "Immediate",
+    "certainty": "Observed",
+    "onset": "2026-12-01T12:00:00-07:00",
+    "effective": "2026-12-01T12:00:00-07:00",
+    "expires": "2026-12-01T15:00:00-07:00",
+    "ends": "2026-12-01T15:00:00-07:00",
+    "areaDesc": "Jackson; Clay; Platte",
+    "description": "...A TORNADO WARNING REMAINS IN EFFECT...\n\n* WHAT...A confirmed tornado was located near Lee's Summit, moving northeast at 35 mph.\n\n* WHERE...Jackson, Clay and Platte counties.\n\n* IMPACTS...Flying debris will be dangerous to those caught without shelter.",
+    "instruction": "TAKE COVER NOW! Move to a basement or an interior room on the lowest floor of a sturdy building.",
+    "senderName": "NWS Sample Office"
+   }
+  }
+ ]
 }

@@ -41,6 +41,8 @@ class RulesTest {
         assertEquals("10 m/s", metric.copy(wind = WindUnit.MS).windSpeed(36.0)); assertEquals("10 kn", metric.copy(wind = WindUnit.KN).windSpeed(18.52))
         assertEquals("760 mmHg", metric.copy(pressure = PressureUnit.MMHG).press(1013.25)); assertEquals("1013 hPa", metric.copy(pressure = PressureUnit.HPA).press(1013.25))
         assertEquals("1.0 in", us.snowAmount(2.54)); assertEquals("2.5 cm", metric.snowAmount(2.54))
+        // a dusting under one decimal: "<0.1", never "0.0 in"
+        assertEquals("<0.1 in", us.snowAmount(0.1)); assertEquals("<0.1 cm", metric.snowAmount(0.05)); assertEquals("0.0 cm", metric.snowAmount(0.0))
     }
 
     @Test fun aWobbleOfMyLocationIsntAMove() {
@@ -119,7 +121,15 @@ class RulesTest {
         val overnight = forecast((0 until 24).map { hour(t0 + it * 3600L, if (it in 17..19) 70 else 0) })
         assertEquals("Rain likely from 2h tomorrow", outlook(overnight, t0, metric, clock))
         val now = forecast((0 until 24).map { hour(t0 + it * 3600L, if (it < 3) 80 else 0) })
-        assertEquals("Rain, easing by 12h", outlook(now, t0, metric, clock))
+        assertEquals("Rain likely now, easing by 12h", outlook(now, t0, metric, clock))
+        // falling now (measured), however low the chances: it says so, as the rain block does (it said "Dry" while it drizzled)
+        val drizzle = forecast((0 until 24).map { hour(t0 + it * 3600L, 20, code = 53).let { h -> if (it < 3) h.copy(precip = 0.3) else h.copy(pop = 0) } })
+            .let { it.copy(current = it.current.copy(precip = 0.2, code = 53)) }
+        assertEquals("Drizzle, easing by 12h", outlook(drizzle, t0, metric, clock))
+        // a small chance isn't "likely": a wet hour at 20% is a chance of it
+        val small = forecast((0 until 24).map { hour(t0 + it * 3600L, if (it == 3) 20 else 0, code = 61).let { h -> if (it == 3) h.copy(precip = 0.5) else h } })
+        assertEquals("Chance of rain around 12h", outlook(small, t0, metric, clock))
+        assertEquals("Rain until about 12h", rainBlockLines(rainSpell(drizzle, t0), null, false, t0, metric, clock)!!.first)
         val maybe = forecast((0 until 24).map { hour(t0 + it * 3600L, if (it == 2) 35 else 0, code = 73) })
         assertEquals("Chance of snow around 11h", outlook(maybe, t0, metric, clock))
         val dry = forecast((0 until 24).map { hour(t0 + it * 3600L, 0) })
@@ -374,20 +384,24 @@ class RulesTest {
         fun set(vararg fs: ByteArray) = com.jlees.miweather.radar.smooth.RainBlobs(false, true, area, 10, 10, fs.toList(), 1, 1,
             fs.map { FloatArray(1) }, fs.map { FloatArray(1) }, fs.indices.map { 1000L + it * 600 }, 2, fs.map { true })
         val x = 0.55; val y = 0.55
+        // (how far ahead it looked, checked on its own below)
+        fun reading(s: com.jlees.miweather.radar.smooth.RainBlobs, x: Double, y: Double) = com.jlees.miweather.radar.arrivalAt(s, x, y)?.copy(reach = 7200)
         // dry now, rain over it two frames on, gone the frame after: starts at 3400, ends at 4000
-        assertEquals(com.jlees.miweather.radar.RainArrival(false, 3400, 4000, false), com.jlees.miweather.radar.arrivalAt(set(dry, dry, dry, dry, here, dry), x, y))
+        assertEquals(com.jlees.miweather.radar.RainArrival(false, 3400, 4000, false), reading(set(dry, dry, dry, dry, here, dry), x, y))
         // raining now (the next cell counts: a shower's edge), stopping a frame on
-        assertEquals(com.jlees.miweather.radar.RainArrival(true, null, 2800, false), com.jlees.miweather.radar.arrivalAt(set(dry, dry, beside, dry), x, y))
+        assertEquals(com.jlees.miweather.radar.RainArrival(true, null, 2800, false), reading(set(dry, dry, beside, dry), x, y))
         // dry, and nothing coming: the radar read it dry (Rain Soon trusts that); outside the set: it can't say
-        assertEquals(com.jlees.miweather.radar.RainArrival(false, null, null, false), com.jlees.miweather.radar.arrivalAt(set(dry, dry, dry, dry), x, y))
-        assertNull(com.jlees.miweather.radar.arrivalAt(set(dry, dry, here), 1.5, y))
+        assertEquals(com.jlees.miweather.radar.RainArrival(false, null, null, false), reading(set(dry, dry, dry, dry), x, y))
+        assertNull(reading(set(dry, dry, here), 1.5, y))
+        // a set reaching 20 minutes past now looked 20 minutes ahead
+        assertEquals(1200L, com.jlees.miweather.radar.arrivalAt(set(dry, dry, here, here, here), x, y)!!.reach)
         // raining through every frame: raining, no end in sight
-        assertEquals(com.jlees.miweather.radar.RainArrival(true, null, null, false), com.jlees.miweather.radar.arrivalAt(set(dry, dry, here, here, here), x, y))
+        assertEquals(com.jlees.miweather.radar.RainArrival(true, null, null, false), reading(set(dry, dry, here, here, here), x, y))
         // only the radar's two hours: rain past them (a model's, hours ahead) isn't an arrival
         val far = (0 until 16).map { if (it == 15) here else dry }.toTypedArray()
-        assertEquals(com.jlees.miweather.radar.RainArrival(false, null, null, false), com.jlees.miweather.radar.arrivalAt(set(*far), x, y))
+        assertEquals(com.jlees.miweather.radar.RainArrival(false, null, null, false), reading(set(*far), x, y))
         // just under rain strength isn't rain
-        assertEquals(com.jlees.miweather.radar.RainArrival(false, null, null, false), com.jlees.miweather.radar.arrivalAt(set(dry, dry, dry, ByteArray(100) { if (it == 55) 59 else 0 }), x, y))
+        assertEquals(com.jlees.miweather.radar.RainArrival(false, null, null, false), reading(set(dry, dry, dry, ByteArray(100) { if (it == 55) 59 else 0 }), x, y))
     }
 
     @Test fun rainArrivalIsSaidInPlainWords() {
@@ -397,6 +411,8 @@ class RulesTest {
         assertEquals("Snow any minute now", words(com.jlees.miweather.radar.RainArrival(false, now + 60, null, true)))
         assertEquals("Rain stopping in about 20 minutes", words(com.jlees.miweather.radar.RainArrival(true, null, now + 20 * 60, false)))
         assertEquals("Rain for two hours or more", words(com.jlees.miweather.radar.RainArrival(true, null, null, false)))
+        // a set that looked an hour ahead (RainViewer's) says an hour, not two
+        assertEquals("Rain for an hour or more", words(com.jlees.miweather.radar.RainArrival(true, null, null, false, reach = 3600)))
         assertNull(words(com.jlees.miweather.radar.RainArrival(false, now - 3600, null, false))) // (an old reading)
         assertTrue(words(com.jlees.miweather.radar.RainArrival(false, now + 80 * 60, null, false))!!.startsWith("Rain around "))
         assertEquals("Rain in about 10 minutes, for about an hour", words(com.jlees.miweather.radar.RainArrival(false, now + 10 * 60, now + 75 * 60, false)))
@@ -419,6 +435,90 @@ class RulesTest {
         val a = Air(0, null, null, null, null, null, null, null, null, pollen = linkedMapOf("Birch" to 120.0, "Alder" to 400.0))
         assertEquals(pollenLevel("Birch", 120.0).step, pollenLevel("Alder", 400.0).step)
         assertEquals(listOf("Alder", "Birch"), highPollen(a).map { it.first })
+    }
+
+    @Test fun theRainBlockSaysWhenItStartsAndStops() {
+        val z = java.time.ZoneOffset.UTC
+        val t0 = java.time.Instant.parse("2026-12-06T12:00:00Z").epochSecond
+        val u = Units(TempUnit.C, WindUnit.KMH, RainUnit.MM, PressureUnit.HPA, DistanceUnit.KM)
+        fun clockOf(t: Long) = clock(t, z, false)
+        fun h(i: Int, pop: Int, mm: Double, code: Int = 61) = Hour(t0 + i * 3600L, 10.0, 10.0, pop, mm, code, true, 5.0, 0, 8.0, 70, 5.0, 1.0, null, 1013.0, 90)
+        fun f(precipNow: Double, vararg hs: Hour) = Forecast(0, 0, "UTC", Current(t0, 10.0, 10.0, 70, 5.0, 3, true, precipNow, 90, 1013.0, 5.0, 0, 8.0, 10000.0, 1.0), hs.toList(), emptyList())
+        val now = t0 + 10 * 60
+        // raining now, easing at 3 PM: until about 3 PM, heaviest at 1 PM
+        val wet = f(0.8, h(0, 80, 0.8), h(1, 90, 3.0), h(2, 70, 0.5), h(3, 10, 0.0, 3), h(4, 0, 0.0, 3))
+        val s = rainSpell(wet, now)!!
+        assertTrue(s.falling); assertEquals(t0 + 3 * 3600, s.ends); assertEquals(4.3, s.total, 1e-9); assertEquals(90, s.chance)
+        assertEquals("Rain until about 3:00 PM" to "Light now, moderate around 1:00 PM · about 4.3 mm in all",
+            rainBlockLines(s, null, false, now, u, ::clockOf))
+        // dry now, rain from 4 PM to 6 PM
+        val coming = rainSpell(f(0.0, h(0, 10, 0.0, 3), h(1, 10, 0.0, 3), h(2, 20, 0.0, 3), h(3, 20, 0.0, 3), h(4, 70, 1.0), h(5, 80, 1.5), h(6, 10, 0.0, 3)), now)!!
+        assertFalse(coming.falling); assertEquals(t0 + 4 * 3600, coming.starts)
+        assertEquals("Rain from around 4:00 PM until about 6:00 PM" to "80% chance · light at its heaviest, around 5:00 PM · about 2.5 mm in all",
+            rainBlockLines(coming, null, false, now, u, ::clockOf))
+        // the radar's own minutes said first when it has them
+        assertEquals("Rain in about 25 minutes", rainBlockLines(coming, "Rain in about 25 minutes", false, now, u, ::clockOf)!!.first)
+        // dry for twelve hours: no block; rain only on the radar: its words, and said so
+        assertNull(rainSpell(f(0.0, *(0 until 14).map { h(it, 10, 0.0, 3) }.toTypedArray()), now))
+        assertEquals("Seen on the radar; the forecast didn't expect it", rainBlockLines(null, "Rain in about 10 minutes", false, now, u, ::clockOf)!!.second)
+        assertNull(rainBlockLines(null, null, false, now, u, ::clockOf))
+        // a trace: said so, not "about <0.1 mm in all"
+        assertEquals("Light now · just a trace", rainBlockLines(rainSpell(f(0.05, h(0, 20, 0.0, 51), h(1, 10, 0.0, 3)), now), null, false, now, u, ::clockOf)!!.second)
+        // snow: said as snow, its amount in snow
+        val snow = rainSpell(f(0.5, h(0, 80, 1.0, 73), h(1, 80, 1.0, 73), h(2, 0, 0.0, 3)), now)!!
+        assertTrue(snow.snow); assertTrue(rainBlockLines(snow, null, false, now, u, ::clockOf)!!.let { it.first.startsWith("Snow until") && "of snow" in it.second })
+        // snow's strength by snow's limits: 2 mm of water an hour is heavy snow, not "light"
+        assertEquals("Heavy", rainIntensity(2.6, snow = true)); assertEquals("Light", rainIntensity(2.0))
+        // a likely hour that's dry isn't "raining now": a spell starting now, with its chance
+        val likely = rainSpell(f(0.0, h(0, 70, 0.0), h(1, 70, 0.5), h(2, 0, 0.0, 3)), now)!!
+        assertFalse(likely.falling); assertTrue(rainBlockLines(likely, null, false, now, u, ::clockOf)!!.second.startsWith("70% chance"))
+        // the hours running out isn't "a day or more": rain to the last hour known, two hours out, ends then
+        val short = rainSpell(f(0.5, h(0, 80, 1.0), h(1, 80, 1.0)), now)!!
+        assertEquals(t0 + 2 * 3600, short.ends)
+    }
+
+    @Test fun anAlertsPageIsDressedForWhatItsAbout() {
+        assertEquals(AlertKind.TORNADO, alertKind("Tornado Warning", ""))
+        assertEquals(AlertKind.WIND, alertKind("Wind Advisory", ""))
+        assertEquals(AlertKind.HEAT, alertKind("Excessive Heat Warning", ""))
+        assertEquals(AlertKind.SNOW, alertKind("Winter Storm Watch", ""))
+        assertEquals(AlertKind.COLD, alertKind("Wind Chill Advisory", "")) // (a cold alert, though it says wind)
+        assertEquals(AlertKind.FLOOD, alertKind("Flash Flood Warning", ""))
+        // a statement: by what it talks about
+        assertEquals(AlertKind.WIND, alertKind("Special Weather Statement", "Gusts up to 50 mph are possible this afternoon."))
+        assertEquals(AlertKind.STORM, alertKind("Special Weather Statement", "A strong thunderstorm will impact northern Sedgwick County."))
+        assertEquals(AlertKind.OTHER, alertKind("Administrative Message", "This is a test."))
+        // the cold in a statement about wind chill, and words not found inside others ("gust" in "August", "icy" in "policy")
+        assertEquals(AlertKind.COLD, alertKind("Special Weather Statement", "Wind chills as low as 25 below with gusty winds."))
+        assertEquals(AlertKind.OTHER, alertKind("Special Weather Statement", "This August policy update concerns the surface network."))
+        // every kind NWS issues has its own scene
+        mapOf("Hurricane Warning" to AlertKind.HURRICANE, "Tropical Storm Watch" to AlertKind.HURRICANE, "Hurricane Force Wind Warning" to AlertKind.MARINE,
+            "Rip Current Statement" to AlertKind.SURF, "Tsunami Warning" to AlertKind.SURF, "Coastal Flood Advisory" to AlertKind.FLOOD,
+            "Blizzard Warning" to AlertKind.BLIZZARD, "Snow Squall Warning" to AlertKind.BLIZZARD, "Avalanche Warning" to AlertKind.AVALANCHE,
+            "Ice Storm Warning" to AlertKind.ICE, "Freezing Fog Advisory" to AlertKind.FOG, "Hard Freeze Warning" to AlertKind.COLD,
+            "Dense Smoke Advisory" to AlertKind.SMOKE, "Air Quality Alert" to AlertKind.SMOKE, "Ashfall Advisory" to AlertKind.VOLCANO,
+            "Blowing Dust Advisory" to AlertKind.DUST, "Earthquake Warning" to AlertKind.EARTHQUAKE, "Small Craft Advisory" to AlertKind.MARINE,
+            "Gale Warning" to AlertKind.MARINE, "Extreme Wind Warning" to AlertKind.WIND, "Civil Emergency Message" to AlertKind.CIVIL,
+            "Shelter In Place Warning" to AlertKind.CIVIL, "Red Flag Warning" to AlertKind.FIRE, "Extreme Heat Warning" to AlertKind.HEAT,
+        ).forEach { (event, kind) -> assertEquals(event, kind, alertKind(event, "")) }
+    }
+
+    @Test fun anAlertIsSummedUpInALine() {
+        val warning = "...WIND ADVISORY IN EFFECT UNTIL 6 PM CST...\n\n* WHAT...Northwest winds 25 to 35 mph with gusts up to 55\nmph.\n\n* WHERE...Sedgwick County."
+        assertEquals("Northwest winds 25 to 35 mph with gusts up to 55 mph.", alertSummary(warning, "Wind Advisory issued"))
+        val statement = "...STRONG THUNDERSTORM...\n\nAt 315 PM CST, Doppler radar was tracking a strong thunderstorm near Derby. Half inch hail is possible."
+        assertEquals("At 315 PM CST, Doppler radar was tracking a strong thunderstorm near Derby.", alertSummary(statement, ""))
+        assertEquals("Frost Advisory issued", alertSummary("", "Frost Advisory issued"))
+        // a storm-based warning (no WHAT): its "* At …" bullet, never its product code ("TORFFC." was its first line)
+        // not cut at a town's abbreviation
+        assertEquals("At 4 PM, a storm was near St. Louis, moving east.", alertSummary("...STORM...\n\nAt 4 PM, a storm was near St. Louis, moving east. More follows.", ""))
+        assertEquals("Until 6 p.m. Thursday, along U.S. Highway 50.", alertSummary("...X...\n\nUntil 6 p.m. Thursday, along U.S. Highway 50. Then more.", ""))
+        val tor = SourcesTest::class.java.getResource("/api/nws_map_warnings.json")!!.readText().let { Nws.parseMapWarnings(it) }
+            .first { it.event == "Tornado Warning" }.description
+        assertEquals("At 558 PM EST, a severe thunderstorm capable of producing a tornado was located 6 miles northeast of Fort Benning/Lawson Army Air Fld, or 8 miles southeast of Columbus, moving northeast at 20 mph.",
+            alertSummary(tor, "Tornado Warning issued"))
+        assertEquals("Tornado.", alertSummary("TORFFC\n\nThe National Weather Service in Peachtree City has issued a\n\nHAZARD...Tornado.", "x"))
+        assertEquals(listOf("Sedgwick", "Butler", "Harvey"), alertAreas("Sedgwick; Butler;  Harvey;"))
     }
 
     @Test fun rainSoonTrustsTheRadarWhenItCouldRead() {
@@ -511,6 +611,7 @@ class RulesTest {
         assertEquals(0.75f, skyLook(c(63)).rain); assertEquals(1f, skyLook(c(75)).snow); assertTrue(skyLook(c(95)).storm)
         assertTrue(skyLook(c(3, vis = 600.0)).fog) // fog by visibility, as the number has it
         assertTrue(skyLook(c(0, isDay = false)).stars); assertFalse(skyLook(c(0, isDay = false, cloud = 70)).stars)
+        assertFalse(skyLook(c(0, isDay = false, vis = 600.0)).stars) // (no stars through fog)
         assertTrue(skyLook(c(0)).sun); assertFalse(skyLook(c(61)).sun)
         // a clear day with the sun down and no clouds moves nothing: its clock doesn't run (it drew 30 times a second)
         assertFalse(skyLook(c(0, cloud = 0)).moves(sunUp = false)); assertTrue(skyLook(c(0, cloud = 0)).moves(sunUp = true))
@@ -565,6 +666,9 @@ class RulesTest {
         fun spec(now: Long) = com.jlees.miweather.radar.smooth.FrameSpec(t, listOf(com.jlees.miweather.radar.smooth.TileLayer(7, 256, "n0q", { z, x, y -> com.jlees.miweather.weather.Iem.n0q(t, z, x, y, now = now) }) { ByteArray(0) }))
         // a frame turning 30 minutes old moves from IEM's short cache to its long one: still the very same frame
         assertEquals(spec(t + 5 * 60).key, spec(t + 60 * 60).key)
+        // read a level coarser (the quick look's), it's another frame: never kept as the full set's sharp one
+        fun at(z: Int) = com.jlees.miweather.radar.smooth.FrameSpec(t, listOf(com.jlees.miweather.radar.smooth.TileLayer(z, 256, "n0q", { _, _, _ -> "same" }) { ByteArray(0) }))
+        assertNotEquals(at(6).key, at(7).key)
     }
 
     @Test fun aFixTheGeocoderCouldntNameKeepsMyLocationsCountry() {
@@ -586,7 +690,7 @@ class RulesTest {
     }
 
     @Test fun visibilityIsSaidInBands() {
-        assertEquals("Fog: under a kilometer", visibilityWord(999.0)); assertEquals("Poor", visibilityWord(1000.0))
+        assertEquals("Fog", visibilityWord(999.0)); assertEquals("Poor", visibilityWord(1000.0))
         assertEquals("Moderate", visibilityWord(9999.0)); assertEquals("Good", visibilityWord(10000.0))
         assertEquals("Very clear", visibilityWord(20000.0))
     }
@@ -618,6 +722,8 @@ class RulesTest {
         val t0 = 1_800_000_000L / 3600 * 3600
         // dry now, rain the next hour (40 minutes away): that hour
         assertEquals(t0 + 3600, rainSoon(f(h(t0, 10, 0.0, 3), h(t0 + 3600, 70, 1.2), h(t0 + 7200, 80, 2.0)), t0 + 20 * 60)?.time)
+        // a likely hour that's dry isn't "raining already": the rain coming is still told
+        assertEquals(t0 + 3600, rainSoon(f(h(t0, 70, 0.0, 3), h(t0 + 3600, 70, 1.2)), t0 + 20 * 60)?.time)
         // raining already: nothing to tell
         assertNull(rainSoon(f(h(t0, 80, 1.0), h(t0 + 3600, 80, 1.0)), t0 + 20 * 60))
         // dry for the next 90 minutes: nothing yet
@@ -646,5 +752,12 @@ class RulesTest {
         // all off until switched on
         val s = com.jlees.miweather.data.Settings()
         assertFalse(s.currentConditions || s.rainSoon || s.airNotice || s.uvNotice || s.pollenNotice)
+    }
+
+    @Test fun myLocationIsAlwaysFirstAndABadColourFallsBack() {
+        val a = Place("a", "A", lat = 1.0, lon = 1.0); val here = Place("here", "Here", lat = 2.0, lon = 2.0, here = true)
+        assertEquals(listOf("here", "a"), hereFirst(listOf(a, here)).map { it.id })
+        assertEquals(com.jlees.miweather.logic.hexColor("#3D9BFF"), com.jlees.miweather.logic.hexColor("#3d9bff"))
+        assertEquals(com.jlees.miweather.logic.hexColor(null), com.jlees.miweather.logic.hexColor("not a colour"))
     }
 }

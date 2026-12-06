@@ -1,9 +1,425 @@
 {
-    "@context": {
-        "@version": "1.1"
-    },
-    "type": "FeatureCollection",
-    "features": [],
-    "title": "Current watches, warnings, and advisories for 25.76 N, 80.19 W",
-    "updated": "2026-12-02T19:23:37+00:00"
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m0",
+    "status": "Actual",
+    "event": "Tornado Warning",
+    "headline": "Tornado Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...TORNADO WARNING IN EFFECT...\n\n* WHAT...A confirmed tornado was located near Homestead, moving northeast at 30 mph.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m1",
+    "status": "Actual",
+    "event": "Hurricane Warning",
+    "headline": "Hurricane Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...HURRICANE WARNING IN EFFECT...\n\n* WHAT...Hurricane conditions are expected, with winds of 90 to 110 mph.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m2",
+    "status": "Actual",
+    "event": "Severe Thunderstorm Warning",
+    "headline": "Severe Thunderstorm Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...SEVERE THUNDERSTORM WARNING IN EFFECT...\n\n* WHAT...Thunderstorms with 60 mph wind gusts and quarter size hail.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m3",
+    "status": "Actual",
+    "event": "Wind Advisory",
+    "headline": "Wind Advisory issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...WIND ADVISORY IN EFFECT...\n\n* WHAT...East winds 25 to 35 mph with gusts up to 50 mph.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m4",
+    "status": "Actual",
+    "event": "Flash Flood Warning",
+    "headline": "Flash Flood Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...FLASH FLOOD WARNING IN EFFECT...\n\n* WHAT...Flash flooding caused by thunderstorms is ongoing or expected to begin shortly.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m5",
+    "status": "Actual",
+    "event": "Rip Current Statement",
+    "headline": "Rip Current Statement issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...RIP CURRENT STATEMENT IN EFFECT...\n\n* WHAT...Dangerous rip currents are likely at all beaches.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m6",
+    "status": "Actual",
+    "event": "Excessive Heat Warning",
+    "headline": "Excessive Heat Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...EXCESSIVE HEAT WARNING IN EFFECT...\n\n* WHAT...Dangerously hot conditions with heat index values up to 115.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m7",
+    "status": "Actual",
+    "event": "Winter Storm Warning",
+    "headline": "Winter Storm Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...WINTER STORM WARNING IN EFFECT...\n\n* WHAT...Heavy snow expected. Total snow accumulations of 8 to 14 inches.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m8",
+    "status": "Actual",
+    "event": "Blizzard Warning",
+    "headline": "Blizzard Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...BLIZZARD WARNING IN EFFECT...\n\n* WHAT...Blizzard conditions with whiteouts and wind gusts to 50 mph.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m9",
+    "status": "Actual",
+    "event": "Avalanche Warning",
+    "headline": "Avalanche Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...AVALANCHE WARNING IN EFFECT...\n\n* WHAT...The avalanche danger is high on all slopes above treeline.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m10",
+    "status": "Actual",
+    "event": "Ice Storm Warning",
+    "headline": "Ice Storm Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...ICE STORM WARNING IN EFFECT...\n\n* WHAT...Significant icing expected, with ice accumulations of half an inch.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m11",
+    "status": "Actual",
+    "event": "Wind Chill Warning",
+    "headline": "Wind Chill Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...WIND CHILL WARNING IN EFFECT...\n\n* WHAT...Dangerously cold wind chills as low as 35 below zero.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m12",
+    "status": "Actual",
+    "event": "Dense Fog Advisory",
+    "headline": "Dense Fog Advisory issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...DENSE FOG ADVISORY IN EFFECT...\n\n* WHAT...Visibility one quarter mile or less in dense fog.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m13",
+    "status": "Actual",
+    "event": "Red Flag Warning",
+    "headline": "Red Flag Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...RED FLAG WARNING IN EFFECT...\n\n* WHAT...Gusty winds and low humidity will create critical fire weather conditions.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m14",
+    "status": "Actual",
+    "event": "Air Quality Alert",
+    "headline": "Air Quality Alert issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...AIR QUALITY ALERT IN EFFECT...\n\n* WHAT...Smoke from wildfires will cause unhealthy air quality.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m15",
+    "status": "Actual",
+    "event": "Dust Storm Warning",
+    "headline": "Dust Storm Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...DUST STORM WARNING IN EFFECT...\n\n* WHAT...Visibility less than a quarter mile in blowing dust.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m16",
+    "status": "Actual",
+    "event": "Ashfall Advisory",
+    "headline": "Ashfall Advisory issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...ASHFALL ADVISORY IN EFFECT...\n\n* WHAT...Volcanic ash from the eruption is falling across the area.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m17",
+    "status": "Actual",
+    "event": "Earthquake Warning",
+    "headline": "Earthquake Warning issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...EARTHQUAKE WARNING IN EFFECT...\n\n* WHAT...Strong shaking is expected. Drop, cover and hold on.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m18",
+    "status": "Actual",
+    "event": "Small Craft Advisory",
+    "headline": "Small Craft Advisory issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...SMALL CRAFT ADVISORY IN EFFECT...\n\n* WHAT...Winds 20 to 30 knots and seas 7 to 10 feet.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m19",
+    "status": "Actual",
+    "event": "Civil Emergency Message",
+    "headline": "Civil Emergency Message issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...CIVIL EMERGENCY MESSAGE IN EFFECT...\n\n* WHAT...A water main break has closed several roads downtown.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "id": "urn:oid:sample.m20",
+    "status": "Actual",
+    "event": "Hazardous Weather Outlook",
+    "headline": "Hazardous Weather Outlook issued December 1 by NWS Sample Office",
+    "severity": "Severe",
+    "urgency": "Expected",
+    "certainty": "Likely",
+    "onset": "2026-12-01T12:00:00-05:00",
+    "effective": "2026-12-01T12:00:00-05:00",
+    "expires": "2026-12-01T18:00:00-05:00",
+    "ends": "2026-12-01T18:00:00-05:00",
+    "areaDesc": "Miami-Dade; Broward; Monroe",
+    "description": "...HAZARDOUS WEATHER OUTLOOK IN EFFECT...\n\n* WHAT...No hazardous weather is expected at this time.\n\n* WHERE...Miami-Dade, Broward and Monroe counties.",
+    "instruction": "Stay informed and follow the advice of local officials.",
+    "senderName": "NWS Sample Office"
+   }
+  }
+ ]
 }

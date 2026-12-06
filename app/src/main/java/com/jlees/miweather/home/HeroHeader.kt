@@ -44,8 +44,8 @@ class Collapse {
     /** 0 open … 1 folded. */
     val progress get() = if (range <= 0f) 0f else (offset / range).coerceIn(0f, 1f)
 
-    /** Settles at [target] (open 0, folded [range]) on a firm spring, from wherever it is. */
-    suspend fun settle(target: Float) = androidx.compose.animation.core.animate(offset, target, animationSpec = Motion.noBounce()) { v, _ -> offset = v }
+    /** Settles at [target] (open 0, folded [range]) on a firm spring, from wherever it is, carrying on at [velocity] (px/s, the fold's own way). */
+    suspend fun settle(target: Float, velocity: Float = 0f) = androidx.compose.animation.core.animate(offset, target, velocity, Motion.noBounce()) { v, _ -> offset = v }
 
     /**
      * The fold follows the page's scrolling: scrolling up folds it first (1:1 with the finger), then the page scrolls;
@@ -70,7 +70,8 @@ class Collapse {
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
             if (offset > 0f && offset < range) {
                 val v = consumed.y + available.y
-                settle(when { v < -300f -> range; v > 300f -> 0f; offset > range / 2 -> range; else -> 0f })
+                // (the fling's speed carried on: the page moving up folds it, so its speed is the fold's, turned round)
+                settle(when { v < -300f -> range; v > 300f -> 0f; offset > range / 2 -> range; else -> 0f }, -v)
             }
             return Velocity.Zero
         }
@@ -173,7 +174,14 @@ fun HeroHeader(vm: WeatherViewModel, p: Place, f: Forecast?, now: Long, count: I
             restY = heroY + rowH
         }
         val openH = restY + rest.height + 8.dp.roundToPx()
-        (openH - bar).coerceAtLeast(0).toFloat().let { if (state.range != it) state.range = it }
+        // (its height changed, the outlook a line shorter, say: folded, it stays folded; open part way, never past the new range)
+        (openH - bar).coerceAtLeast(0).toFloat().let { r ->
+            if (state.range != r) {
+                val folded = state.range > 0f && state.offset >= state.range
+                state.range = r
+                if (folded || state.offset > r) state.offset = r
+            }
+        }
         val p = state.progress
         val h = (openH - state.offset.coerceIn(0f, state.range)).toInt()
         fun mix(a: Float, b: Float) = a + (b - a) * p

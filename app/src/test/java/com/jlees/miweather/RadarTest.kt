@@ -23,6 +23,18 @@ class RadarTest {
         assertEquals(com.jlees.miweather.radar.tileKey(young), com.jlees.miweather.radar.tileKey(old))
     }
 
+    @Test fun warningsShowByKindAndNearYou() {
+        // a tornado warning around Wichita, a flood warning around Dallas (rings as lon, lat pairs)
+        fun box(lon: Double, lat: Double) = doubleArrayOf(lon - 0.2, lat - 0.2, lon + 0.2, lat - 0.2, lon + 0.2, lat + 0.2, lon - 0.2, lat + 0.2)
+        fun w(event: String, lon: Double, lat: Double) = com.jlees.miweather.weather.MapWarning(event, event, "", "", "", "", null, listOf(box(lon, lat)))
+        val all = listOf(w("Tornado Warning", -97.3, 37.7), w("Flood Warning", -96.8, 32.8))
+        assertEquals(2, shownWarnings(all, emptySet(), null).size)
+        assertEquals(listOf("Flood Warning"), shownWarnings(all, setOf("Tornado Warning"), null).map { it.event })
+        // near Wichita (about 40 km off): only its own; near nowhere either: none
+        assertEquals(listOf("Tornado Warning"), shownWarnings(all, emptySet(), 37.9 to -96.9).map { it.event })
+        assertEquals(emptyList<String>(), shownWarnings(all, emptySet(), 40.0 to -90.0).map { it.event })
+    }
+
     @Test fun theForecastLayersHaveATimelineOfTheirOwnWhenTheRadarsCantBeHad() {
         val now = 1_800_000_123L
         val (times, at) = forecastTimeline(now)
@@ -112,7 +124,7 @@ class RadarTest {
         val grid = com.jlees.miweather.weather.Grid(3, 3, List(n) { 0.0 }, List(n) { 0.0 }, listOf(0L),
             List(n) { listOf(0.0) }, List(n) { listOf(36.0) }, List(n) { listOf(0.0) })
         val area = Area(0.4, 0.4, 0.6, 0.6, 5f)
-        val flow = WindFlow(count = 50)
+        val flow = WindFlow(count = 50, rnd = java.util.Random(1)) // (seeded: the same streaks every run)
         flow.windFor(GridHere(grid, area), momentOf(grid, 0, 0, 0f))
         val view = Area(0.45, 0.45, 0.55, 0.55, 5f)
         flow.step(0f, view, 1e5) // seeds them over the view
@@ -130,7 +142,7 @@ class RadarTest {
         val n = 3 * 3
         val grid = com.jlees.miweather.weather.Grid(3, 3, List(n) { 0.0 }, List(n) { 0.0 }, listOf(0L),
             List(n) { listOf(0.0) }, List(n) { listOf(36.0) }, List(n) { listOf(0.0) })
-        val flow = WindFlow(count = 40)
+        val flow = WindFlow(count = 40, rnd = java.util.Random(2))
         flow.windFor(GridHere(grid, Area(0.4, 0.4, 0.6, 0.6, 5f)), momentOf(grid, 0, 0, 0f))
         val view = Area(0.45, 0.45, 0.55, 0.55, 5f)
         flow.step(0f, view, 1e3)
@@ -348,13 +360,18 @@ class RadarTest {
 
     @Test fun keptFilesAreWrittenWholeOrNotAtAll() {
         val dir = java.nio.file.Files.createTempDirectory("tiles").toFile()
-        val f = java.io.File(dir, "tile")
-        writeWhole(f, byteArrayOf(1, 2, 3))
-        assertArrayEquals(byteArrayOf(1, 2, 3), f.readBytes())
-        writeWhole(f, byteArrayOf(9)) // written again: replaced whole
-        assertArrayEquals(byteArrayOf(9), f.readBytes())
-        assertFalse("nothing half-written left beside it", java.io.File(dir, "tile.part").exists())
-        dir.deleteRecursively()
+        try {
+            val f = java.io.File(dir, "tile")
+            writeWhole(f, byteArrayOf(1, 2, 3))
+            assertArrayEquals(byteArrayOf(1, 2, 3), f.readBytes())
+            writeWhole(f, byteArrayOf(9)) // written again: replaced whole
+            assertArrayEquals(byteArrayOf(9), f.readBytes())
+            assertFalse("nothing half-written left beside it", java.io.File(dir, "tile.part").exists())
+            // the rename failing (a folder in the way): it says so, and leaves nothing half-written behind
+            val blocked = java.io.File(dir, "blocked").apply { mkdirs(); java.io.File(this, "x").writeText("x") }
+            assertThrows(java.io.IOException::class.java) { writeWhole(blocked, byteArrayOf(1)) }
+            assertFalse(java.io.File(dir, "blocked.part").exists())
+        } finally { dir.deleteRecursively() }
     }
 
     @Test fun theScrubberCatchesAtNow() {
@@ -401,23 +418,6 @@ class RadarTest {
         // one layer of all of it (a source that can't tell them apart): rain and snow together, each on its own scale
         assertEquals(255 * (rainStrength(4.0) + snowStrength(1.0)) / 2, forecastRain(f, snow = null)!!(5400)!!, 1e-3f)
         assertNull("past its hours: nothing", rain(9000)); assertNull(forecastRain(null, false))
-    }
-
-    @Test fun theQuickerWayIsKeptAfterAFewTries() {
-        // (the chip's way tried right away here, rather than off to one side)
-        fun quicker() = com.jlees.miweather.radar.smooth.Quicker { it() }
-        // until it's known, the processor's answer; the chip slow here: tried a few times, then left alone
-        val q = quicker(); var chipCalls = 0
-        repeat(12) { assertEquals("cpu", q.run<String>({ chipCalls++; Thread.sleep(3); "chip" }, { "cpu" })) }
-        assertEquals(5, chipCalls)
-        // the chip quick: kept, its answers used from then on
-        val fast = quicker()
-        repeat(8) { fast.run<String>({ "chip" }, { Thread.sleep(3); "cpu" }) }
-        assertEquals("chip", fast.run<String>({ "chip" }, { "cpu" }))
-        // the chip failing (no answer): the processor from then on
-        val broken = quicker(); var tried = 0
-        broken.run<String>({ tried++; null }, { "cpu" }); broken.run<String>({ tried++; "chip" }, { "cpu" })
-        assertEquals(1, tried)
     }
 
     @Test fun originalShowsRainViewersOwnPictures() {
@@ -649,5 +649,19 @@ class RadarTest {
         assertEquals(1.0, Area(-1.0, -1.0, 2.0, 2.0, 5f).covering(view), 1e-9)
         assertEquals(0.5, Area(0.5, -1.0, 2.0, 2.0, 5f).covering(view), 1e-9)
         assertEquals(0.0, Area(3.0, 3.0, 4.0, 4.0, 5f).covering(view), 1e-9)
+    }
+
+    @Test fun theRadarsCachesFitThePhonesHeap() {
+        // a share of the heap, up to what each took before: a 48 MB phone's caches are small, a big one's as they were
+        assertEquals(4_800_000, com.jlees.miweather.radar.heapShare(0.1, 32L shl 20, heap = 48_000_000))
+        assertEquals(32 shl 20, com.jlees.miweather.radar.heapShare(0.1, 32L shl 20, heap = 512L shl 20))
+    }
+
+    @Test fun anOlderGfsRunIsTriedOnlyWhenTheNewestIsntOut() {
+        // not published yet (404, a missing index entry): an older run; the network failing: no use trying four more
+        assertTrue(com.jlees.miweather.weather.Gfs.missingRun(java.io.IOException("HTTP 404")))
+        assertTrue(com.jlees.miweather.weather.Gfs.missingRun(java.io.IOException("no UGRD:10 m above ground")))
+        assertFalse(com.jlees.miweather.weather.Gfs.missingRun(java.net.SocketTimeoutException("timeout")))
+        assertFalse(com.jlees.miweather.weather.Gfs.missingRun(java.io.IOException("HTTP 503")))
     }
 }

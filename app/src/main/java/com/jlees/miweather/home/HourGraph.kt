@@ -31,13 +31,13 @@ import androidx.compose.ui.unit.sp
 import com.jlees.miweather.ui.common.*
 import com.jlees.miweather.weather.*
 
-/** Each hour's column. */
-private val COL = 56.dp
 
 @Composable
 fun HourGraph(f: Forecast, hours: List<Hour>, u: Units, h24: Boolean, onClick: () -> Unit) {
     val ui = LocalUi.current
     if (hours.size < 2) return
+    // (a column as wide as the text size makes it: "12 PM" was cut short at larger text)
+    val COL = spWidth(56)
     val temps = hours.mapIndexed { i, h -> if (i == 0) f.current.temp else h.temp }
     val wet = hours.any { it.pop >= 10 }
     val text = rememberTextMeasurer()
@@ -60,8 +60,9 @@ fun HourGraph(f: Forecast, hours: List<Hour>, u: Units, h24: Boolean, onClick: (
         Column(Modifier.width(COL * hours.size).padding(vertical = 10.dp)) {
             // each hour's sky
             Row { hours.forEach { h -> Box(Modifier.width(COL), contentAlignment = Alignment.Center) { Sym(condition(h.code).symbol(h.isDay), 24f, ui.cs.onSurface, label = condition(h.code).label) } } }
-            Canvas(Modifier.fillMaxWidth().height(if (wet) 112.dp else 84.dp)) {
-                val col = COL.toPx(); val top = 24.dp.toPx(); val bars = if (wet) 34.dp.toPx() else 0f
+            // (the rain bars' band 60 dp: at 34 the tallest bar was 20 dp and most were stubs, the user's ask, 2026-12-06)
+            Canvas(Modifier.fillMaxWidth().height(if (wet) 138.dp else 84.dp)) {
+                val col = COL.toPx(); val top = 24.dp.toPx(); val bars = if (wet) 60.dp.toPx() else 0f
                 val lineBottom = size.height - bars - 8.dp.toPx()
                 val lo = temps.min(); val hi = temps.max(); val span = (hi - lo).coerceAtLeast(1.0)
                 fun pt(i: Int) = Offset(col * i + col / 2, (lineBottom - (lineBottom - top) * ((temps[i] - lo) / span)).toFloat())
@@ -82,9 +83,12 @@ fun HourGraph(f: Forecast, hours: List<Hour>, u: Units, h24: Boolean, onClick: (
                     drawText(m, topLeft = Offset(p.x - m.size.width / 2, p.y - m.size.height - 6.dp.toPx()))
                 }
                 // the chance of rain, as bars along the bottom with their percent
+                val topPop = maxOf(hours.maxOf { it.pop }, 50).toFloat()
                 if (wet) hours.forEachIndexed { i, h ->
                     if (h.pop < 10) return@forEachIndexed
-                    val w = col * 0.42f; val maxH = bars - 14.dp.toPx(); val bh = maxH * h.pop / 100f
+                    // (from a fifth of the band, so 10% isn't a sliver)
+                    // (against the likeliest hour, at least 50%, as the rain block's bars)
+                    val w = col * 0.42f; val maxH = bars - 14.dp.toPx(); val bh = maxH * (0.2f + 0.8f * (h.pop / topPop).coerceAtMost(1f))
                     val x = col * i + (col - w) / 2
                     drawRoundRect(water.copy(alpha = 0.35f + 0.65f * (h.precip / 4).toFloat().coerceIn(0f, 1f)), Offset(x, size.height - bh), Size(w, bh), CornerRadius(3.dp.toPx()))
                     val m = popLabels[i] ?: return@forEachIndexed

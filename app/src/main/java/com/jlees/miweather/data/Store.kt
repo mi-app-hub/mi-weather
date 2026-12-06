@@ -43,19 +43,20 @@ class JsonStore(private val dir: File) {
     fun delete(key: String) { File(dir, "$key.json").delete() }
 
     /**
-     * A failed write (storage full) keeps the last good file; the next change tries again. Written as a stream, never as
+     * A failed write (storage full) keeps the last good file, and says so (false), so the next try writes it again (a
+     * failed rename was taken as saved, and the change waited for another to be written). Written as a stream, never as
      * one string, so big values (a place's forecasts) don't need twice their size in memory. A [key]
      * may have folders ("pictures/<name>").
      */
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @Synchronized
-    fun <T> write(key: String, s: KSerializer<T>, value: T) {
+    fun <T> write(key: String, s: KSerializer<T>, value: T): Boolean {
         val tmp = File(dir, "$key.json.tmp")
-        try {
+        return try {
             tmp.parentFile?.mkdirs()
             tmp.writeSynced { json.encodeToStream(s, value, it) }
-            tmp.renameTo(File(dir, "$key.json"))
-        } catch (_: IOException) { tmp.delete() }
+            tmp.renameTo(File(dir, "$key.json")).also { if (!it) tmp.delete() }
+        } catch (_: IOException) { tmp.delete(); false }
     }
 
 }
@@ -65,7 +66,7 @@ class JsonStore(private val dir: File) {
  * thread) once [launchIn] runs, or right away by [writeNow] (the app is closing). The wait isn't restarted by further
  * changes: state that keeps changing (a download's progress) is still written every [delayMs], not only once it stops.
  */
-class Saver<T>(private val delayMs: Long, private val read: () -> T, private val write: (T) -> Unit) {
+class Saver<T>(private val delayMs: Long, private val read: () -> T, private val write: (T) -> Boolean) {
     /** The value on disk: the one loaded, then the last one written. Compared by value (the states are data classes, lists and maps). */
     @Volatile private var written: Any? = null
     /** One write at a time: [writeNow] runs off the main thread now, beside the delayed writer. */
@@ -73,12 +74,19 @@ class Saver<T>(private val delayMs: Long, private val read: () -> T, private val
 
     /** Writes the state now if it changed since it was last on disk (leaving the app does this every time). */
     // (compared by value: a store handing over a fresh copy each time, `toMap()`, was written and synced every time)
-    fun writeNow() { synchronized(writing) { val v = read(); if (v != written) { write(v); written = v } } }
+    fun writeNow() { synchronized(writing) { save() } }
 
+    /** What was just loaded is what's on disk: nothing's written until it changes (the background check, with no [launchIn], rewrote every file each run). */
+    fun loaded() { written = read() }
+
+    // (only a change, and only counted as on disk once it is: a failed write is tried again)
+    private fun save() { val v = read(); if (v != written && write(v)) written = v }
+
+    // (what's on disk is known from [loaded]: taking the state now as written hid a failed earlier write from the retry)
     fun launchIn(scope: CoroutineScope) = scope.launch {
-        written = read()
         // (read under the lock as it's written, so an older value never lands after a newer one)
-        snapshotFlow(read).drop(1).conflate().collect { delay(delayMs); withContext(Dispatchers.IO) { synchronized(writing) { val v = read(); write(v); written = v } } }
+        // (unchanged since it was last on disk, leaving the app in the meantime: not written again)
+        snapshotFlow(read).drop(1).conflate().collect { delay(delayMs); withContext(Dispatchers.IO) { synchronized(writing) { save() } } }
     }
 }
 

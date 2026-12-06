@@ -101,7 +101,8 @@ fun HeroTemperature(text: String, sp: Float, look: TempLook?, moving: Boolean, s
     // (ticking only for a look with something that moves: a sunny day's, a clear night's, fog's and frost's are still,
     // and were drawn again every frame all the same)
     val animated = look != null && (look.drips > 0 || look.snow || look.warm || look.flash)
-    val clock = rememberSeconds(moving && animated, 60)
+    // (60 a second where something falls, 30 where it only drifts: warmth's shimmer alone)
+    val clock = rememberSeconds(moving && animated, if (look?.let { it.drips > 0 || it.snow || it.flash } == true) 60 else 30)
     val dark = ui.isDark
     val ink = ui.cs.onSurface
     // (one path for every drop, reset for each: nothing made anew a frame)

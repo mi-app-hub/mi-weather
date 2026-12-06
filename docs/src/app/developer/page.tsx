@@ -71,6 +71,7 @@ export default function DeveloperDocs() {
                             { name: "Hour by Hour", src: "/images/hourly.jpg" },
                             { name: "Radar", src: "/images/radar.jpg" },
                             { name: "Air Quality", src: "/images/air.jpg" },
+                            { name: "An Alert", src: "/images/alerts.jpg" },
                           ].map((img) => (
                             <div key={img.name} className="space-y-2 group">
                               <div className="bg-black rounded-2xl overflow-hidden border border-outline-variant shadow-lg group-hover:scale-[1.02] transition-transform">

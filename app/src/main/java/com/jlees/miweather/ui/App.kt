@@ -104,7 +104,11 @@ fun App(vm: WeatherViewModel, activity: Activity) = MiTheme(vm.settings, activit
     val askLocation = com.jlees.miweather.location.rememberLocationAsk(vm)
 
     // Back closes the top layer first: a dialog (its own handler), then a page, then the sheet
-    BackHandler(vm.sheet != Sheet.NONE) { if (vm.sheet == Sheet.PAGES && vm.pages.size > 1) vm.back() else closeSheet() }
+    // (and while a sheet closed from inside is still sliding out: Back then went to the system, and the app left)
+    BackHandler(vm.sheet != Sheet.NONE || sheetShown != Sheet.NONE) {
+        if (vm.sheet == Sheet.NONE) { closeSheet(); return@BackHandler } // (on its way out, or left showing by a cut-short close: shut)
+        if (vm.sheet == Sheet.PAGES && vm.pages.size > 1) vm.back() else closeSheet()
+    }
 
     CompositionLocalProvider(com.jlees.miweather.location.LocalLocationAsk provides askLocation) { Box(Modifier.fillMaxSize()) {
         Box(Modifier.size(1.dp).focusable()) // focus sink: keeps Compose from handing focus to a search field
@@ -113,7 +117,9 @@ fun App(vm: WeatherViewModel, activity: Activity) = MiTheme(vm.settings, activit
         val overlay = vm.ask != null || vm.whatsNew.notes != null || !s.walkthroughSeen
         val covered = sheetShown != Sheet.NONE || overlay
         // (wholly behind a sheet that's come to rest: its sky and temperature stop moving, unseen; they go on as it's pulled away)
-        val homeCovered by remember { derivedStateOf { sheetShown != Sheet.NONE && sheetX.value == 0f } }
+        // (or under the walkthrough, which covers it whole: its sky went on at 60 a second there, unseen)
+        val walkthrough = !s.walkthroughSeen
+        val homeCovered by remember(walkthrough) { derivedStateOf { walkthrough || (sheetShown != Sheet.NONE && sheetX.value == 0f) } }
         Box(if (covered) Modifier.clearAndSetSemantics {} else Modifier) {
             CompositionLocalProvider(LocalPan provides s.pans(PanArea.WEATHER), com.jlees.miweather.home.LocalHomeCovered provides homeCovered) { HomeScreen(vm, statusDp, navDp, imeDp, dragSheet, releaseSheet) }
         }

@@ -100,7 +100,7 @@ const val COMFORTABLE_WIDTH = 720
 const val PILL_MAX_WIDTH = 600
 
 object Motion {
-    /** Page ⇄ tab switcher: quick and settles fast (no long spring tail). */
+    /** A sheet or panel settling open or shut: quick and settles fast (no long spring tail). */
     val switcher = spring(dampingRatio = 0.9f, stiffness = 900f, visibilityThreshold = 0.001f)
 
     fun <T> fastSpatial(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.6f, stiffness = 800f) // pill swap, sheet open
@@ -229,7 +229,7 @@ fun MiSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?) {
     )
 }
 
-/** Spacing-mode helpers shared by tabs/history rows. */
+/** A list row's height for the Spacing setting, at the app's Font Size. */
 fun rowHeight(padding: Spacing, fontScale: Float): Float = fontScale * when (padding) { Spacing.COMPACT -> 48f; Spacing.AIRY -> 72f; Spacing.NORMAL -> 58f }
 
 fun rowMargin(padding: Spacing): Float = when (padding) { Spacing.COMPACT -> 8f; Spacing.AIRY -> 25f; Spacing.NORMAL -> 15f }
@@ -243,8 +243,8 @@ val UiConfig.tableLists get() = listStyle == com.jlees.miweather.data.ListStyle.
 
 /**
  * A row of a sheet's list (the places): its own rounded card (List Style: Cards), or (Table) flat on the page, edge
- * to edge, with a thin line under it, flush with the rows around it. Bookmarks keep their cards (folders need the
- * structure). Swiping a table row reddens the whole row, rounded by the Corners setting like the cards.
+ * to edge, with a thin line under it, flush with the rows around it. Swiping a table row reddens the whole row, rounded
+ * by the Corners setting like the cards.
  */
 @Composable
 fun Modifier.listRow(): Modifier {
@@ -335,3 +335,17 @@ object AnimationScale {
         read = true
     }
 }
+
+/**
+ * [content] in a recomposition scope of its own: state read inside it (an animated value, a scrubber's position) redoes
+ * only it, not the screen around it (Column, Row and Box are inline, and have no scope of their own).
+ */
+@androidx.compose.runtime.Composable
+fun OwnScope(content: @androidx.compose.runtime.Composable () -> Unit) = content()
+
+/**
+ * A width that grows with text as the text does: [sp] at the app's Font Size, in sp (so the phone's own font size counts
+ * too); a fixed dp width cut "Tomorrow" and "12 PM" short at large text.
+ */
+@androidx.compose.runtime.Composable
+fun spWidth(sp: Int): androidx.compose.ui.unit.Dp = with(androidx.compose.ui.platform.LocalDensity.current) { (sp * LocalUi.current.fontScale).sp.toDp() }

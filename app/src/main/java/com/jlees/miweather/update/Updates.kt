@@ -44,6 +44,8 @@ object Updates {
      */
     suspend fun check(current: String): Result<Release?> = withContext(Dispatchers.IO) {
         runCatching {
+            // (debug installs on sample data ask no server, GitHub included: Http's rule)
+            if (com.jlees.miweather.weather.Samples.on) throw java.io.IOException("sample data: GitHub not asked")
             com.jlees.miweather.weather.ApiUses.record("api.github.com") // (Settings › Usage)
             val conn = (URL(LATEST).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000; readTimeout = 10_000

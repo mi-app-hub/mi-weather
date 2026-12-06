@@ -17,7 +17,7 @@
 <p align="center">
   <img src="docs/public/images/home.jpg" width="240" alt="Today's weather: the temperature large, a line about what's coming, the next 24 hours and 16 days" />
   <img src="docs/public/images/hourly.jpg" width="240" alt="Hour by hour: a temperature chart for two days, then every hour" />
-  <img src="docs/public/images/radar.jpg" width="240" alt="The radar: a band of rain moving across England" />
+  <img src="docs/public/images/alerts.jpg" width="240" alt="A tornado warning's page: a funnel turning in the rain behind its name, then what it says and the counties it covers" />
 </p>
 
 **mi. Weather** is a weather app that never sends you somewhere else to find out more. Open it to today's weather where
@@ -31,12 +31,13 @@ and plain words on what it means. Watch rain move on the radar, and read severe 
 ## Highlights
 - **Everything in the app**: every number explains itself, with a chart of what's coming. No "more on the website".
 - **Hour by hour and 16 days**, with temperature, rain, wind and UV charts, and each day's full details.
-- **Radar**: NOAA's radar for the lower 48 every 5 minutes, or RainViewer's worldwide, morphing over a map that works offline.
+- **Radar**: NOAA's radar for the lower 48 every 5 minutes, or RainViewer's worldwide, morphing over a map that works offline, with the storm warnings you choose, across the US or only near you.
 - **Rain arrival**: the radar's own timing, "Rain in about 25 minutes", on the home page and in the Rain Soon notification.
 - **Best Time**: when in the next day is best for a walk, a run or a ride.
 - **A living sky**: clouds, rain, snow, fog, stars and the sun's light behind the home page, and the big temperature dressed for the weather (rain running off it, snow on it, icicles in hard frost). Each can be switched off.
 - **Air quality and pollen**: the index, every pollutant and what it means for you.
-- **Alerts**: US warnings and watches, read in full, with optional notifications.
+- **Rain at a glance**: while it rains, or when it's due, a block above the next 24 hours says when it starts or stops, how hard and how much.
+- **Alerts**: US warnings and watches, each on a page dressed for what it warns of (a tornado's funnel, a storm's lightning, a flood rising), with a summary, the counties it covers and the statement in full, and optional notifications.
 - **One Pill**: + adds a place, hold to search, swipe right for your places, left for Settings, up for the radar.
 - **Widgets and notifications**: three widget sizes; current conditions, severe weather, rain soon, a morning forecast and air, UV and pollen notices, all optional.
 - **Private**: no account, no tracking; your location is used only for My Location, rounded to about a kilometre.

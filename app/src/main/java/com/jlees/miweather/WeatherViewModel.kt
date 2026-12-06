@@ -86,7 +86,7 @@ fun rememberScreenAsk(vm: WeatherViewModel): (Ask) -> Unit {
     return androidx.compose.runtime.remember(vm) { { a -> mine[0] = a; vm.ask = a } }
 }
 
-/** How often My Location takes a new fix while the app is open. */
+/** How old My Location's fix must be for the app coming up to take a new one (only then: never on a timer). */
 private const val HERE_EVERY_MS = 15 * 60_000L
 
 class WeatherViewModel(app: Application) : AndroidViewModel(app) {
@@ -152,6 +152,7 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
             }
             placeId = places[settings.lastPlace]?.id ?: places.places.firstOrNull()?.id
             settingsSaver = Saver(300, { settings }) { data.store.write("settings", Settings.serializer(), it) }
+            settingsSaver!!.loaded() // (as the stores' are, at their load: what's on disk now)
             (listOf(settingsSaver!!, places.saver) + store.savers).forEach { it.launchIn(viewModelScope) }
             ready = true
             waiting.forEach { it() }; waiting.clear()
@@ -237,8 +238,11 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
     private fun opened() {
         freshened.clear()
         val here = places[Locate.ID]
-        if (here != null && System.currentTimeMillis() - here.fixedAt > HERE_EVERY_MS && Locate.allowed(getApplication())) relocate(quiet = true)
-        place?.let { freshen(it) }
+        val fix = if (here != null && System.currentTimeMillis() - here.fixedAt > HERE_EVERY_MS && Locate.allowed(getApplication())) relocate(quiet = true) else null
+        // (My Location showing: its fix first, so the forecast isn't asked for where it was, then thrown away: a moved
+        // fix fetches the new spot itself)
+        val p = place
+        if (p != null && p.here && fix != null) viewModelScope.launch { fix.join(); places[p.id]?.let { freshen(it) } } else p?.let { freshen(it) }
         viewModelScope.launch {
             // (NOAA as the radar's source: only its newest radar and forecast run's times, for a US place, so the radar's
             // timeline is whole the moment it opens; two small files, the same for everyone. RainViewer's list only when
@@ -328,7 +332,7 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         // removed while it was fetched: nothing is kept for it (every file has an owner); moved meanwhile (My Location's
         // new fix), it's for somewhere else: let go (the fetch for where it is now follows)
         if (!stillFor(p, places[p.id])) return r.isSuccess
-        r.onSuccess { f -> f?.let { store.forecasts[p.id] = it.forecast; store.others[p.id] = it.others }; failed.remove(p.id) }
+        r.onSuccess { f -> f?.let { store.keep(p.id, it) }; failed.remove(p.id) }
             .onFailure {
                 store.keptFrom(p.id, it)
                 val n = (failed[p.id]?.first ?: 0) + 1
@@ -339,7 +343,8 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
             }
         // (the alerts whatever became of the forecast: the NWS doesn't depend on Open-Meteo)
         val extras = withContext(Dispatchers.IO) { fetchExtras(p, store, force, airToo = r.isSuccess) }
-        if (stillFor(p, places[p.id])) store.put(p.id, extras)
+        // (the new spot's forecast is in: what's shown is for here now, and what's still the old spot's goes)
+        if (stillFor(p, places[p.id])) store.settled(p.id, r.getOrNull() != null, extras)
         if (r.isSuccess) {
             if (p.id == place?.id) checkArrival(p) // (a new forecast: whether the radar's worth asking, and with what)
             if (r.getOrNull() != null) { com.jlees.miweather.widgets.Widgets.updateAll(getApplication()); com.jlees.miweather.live.Notify.refreshCurrent(getApplication()) }
@@ -359,16 +364,18 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         val p = place ?: return@launch
         val f = store.forecasts[p.id]
         val wait = refreshWaitMs(f?.fetchedAt, System.currentTimeMillis())
-        if (wait > 0 && f != null) {
+        // (moved, the forecast showing is the old spot's: its 15 minutes don't hold the new one back)
+        if (wait > 0 && f != null && p.id !in store.movedAway) {
             val mins = ((wait + 59_999) / 60_000).toInt()
             Notices.show("${updatedAgo(f.fetchedAt, System.currentTimeMillis())}. Refresh again in $mins min")
             return@launch
         }
         // (a new fix only once a refresh is going ahead: before, a fix that moved fetched anyway while the notice said to wait)
-        if (p.here && Locate.allowed(getApplication())) relocate(quiet = true)
         refreshing = true
+        // (the fix first: a move fetches the new spot itself, so the spinner covers it, and nothing's asked for where it was)
+        if (p.here && Locate.allowed(getApplication())) relocate(quiet = true).join()
         failed.remove(p.id)
-        fetch(places[p.id] ?: p, force = true)
+        if (stillFor(p, places[p.id])) fetch(p, force = true)
         refreshing = false
     }
 
@@ -379,17 +386,22 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshAll() = viewModelScope.launch {
         if (refreshing) return@launch
         val now = System.currentTimeMillis()
-        val due = places.places.filter { refreshWaitMs(store.forecasts[it.id]?.fetchedAt, now) == 0L }
+        val due = places.places.filter { it.id in store.movedAway || refreshWaitMs(store.forecasts[it.id]?.fetchedAt, now) == 0L }
         if (due.isEmpty()) {
             val wait = soonestRefreshMs(places.places.map { store.forecasts[it.id]?.fetchedAt }, now)
             Notices.show(if (wait == null) "No places to refresh yet" else "Every place is up to date. Refresh again in ${(wait + 59_999) / 60_000} min")
             return@launch
         }
         // (a new fix only once it's refreshing at all: moved, My Location is fetched at once, which a refusal mustn't do)
-        if (places[Locate.ID] != null && Locate.allowed(getApplication())) relocate(quiet = true)
         refreshing = true
+        // (the fix first: moved, My Location's fetched for the new spot by it, not again here for the old one)
+        if (places[Locate.ID] != null && Locate.allowed(getApplication())) relocate(quiet = true).join()
         var ok = 0
-        for (p in due) { val q = places[p.id] ?: continue; failed.remove(p.id); if (fetch(q, force = true)) ok++ }
+        for (p in due) {
+            val q = places[p.id] ?: continue
+            if (!stillFor(p, q)) { if (q.id !in store.movedAway) ok++; continue }
+            failed.remove(p.id); if (fetch(q, force = true)) ok++
+        }
         refreshing = false
         val fresh = places.places.size - due.size
         fun n(k: Int) = if (k == 1) "1 place" else "$k places"
@@ -450,31 +462,36 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
      * My Location (permission already granted): a fix, added first if it isn't saved, else moved to where you are.
      * [quiet]: a background refresh, which says nothing when it can't get a fix.
      */
-    fun relocate(quiet: Boolean = false) = viewModelScope.launch {
-        if (locating) return@launch
+    private var relocating: kotlinx.coroutines.Job? = null
+    // (asked again while one is running: that one, so joining it waits for the fix, not an empty job)
+    // (a quiet one's taken only by quiet askers: tapped My Location says when it can't find you, and adds it)
+    fun relocate(quiet: Boolean = false): kotlinx.coroutines.Job = relocating?.takeIf { it.isActive && quiet } ?: viewModelScope.launch {
         locating = true
         val p = withContext(Dispatchers.IO) { Locate.here(getApplication(), places[Locate.ID]) }
         locating = false
-        if (p == null) { if (!quiet) Notices.show("Couldn't find your location"); return@launch }
+        if (p == null) { if (!quiet) Notices.show(if (Locate.on(getApplication())) "Couldn't find your location" else "Turn on Location to find where you are"); return@launch }
         val had = places[Locate.ID]
         // (a quiet refresh never brings back a My Location removed meanwhile)
         if (had == null) { if (!quiet) add(p); return@launch }
-        // a fix within a grid step or so of the last isn't a move (coarse fixes wobble): only its time and naming change,
-        // and what was fetched stays; moved, what was fetched was for somewhere else
+        // a fix within a grid step or so of the last isn't a move (coarse fixes wobble): only its time and naming change.
+        // Moved, the forecast saved for where you were stays on screen until the one for here replaces it (it was thrown
+        // away first, and the page went blank while the new one was fetched: the user's report, 2026-12-06); only the
+        // radar's arrival, which is about one spot, goes
         val moved = movedFar(had, p)
         val here = if (moved) p else wobbled(had, p)
         places.moveHere(here)
-        if (moved) { store.forecasts.remove(p.id); store.air.remove(p.id); store.alerts.remove(p.id); store.others.remove(p.id); arrivals.remove(p.id); arrivalAsked.remove(p.id) }
+        if (moved) { store.moved(p.id, here.usAlerts); arrivals.remove(p.id); arrivalAsked.remove(p.id) }
         // (into the US or out of it: Severe Weather's check starts or stops)
         if (here.countryCode != had.countryCode) Background.schedule(getApplication(), settings, places.places)
         // (asked for, it's brought up to date even when it hasn't moved, within its 15 minutes)
         // (and when it's just been named into another country: its alerts, the NWS's, are due now)
         if (moved) fetch(here, force = true) else if (!quiet || here.countryCode != had.countryCode) fetch(here, force = false)
-    }
+    }.also { relocating = it }
 
     // ---- Settings › Forecast › Summary: Gemini Nano, on the phone
 
-    private val nano by lazy { com.jlees.miweather.summary.WeatherNano(getApplication()) }
+    private val nanoLazy = lazy { com.jlees.miweather.summary.WeatherNano(getApplication()) }
+    private val nano by nanoLazy
     /** Whether this phone has Gemini Nano (null until asked). */
     var nanoStatus by mutableStateOf<com.jlees.miweather.summary.NanoStatus?>(null); private set
     /** Its setup's progress while Android fetches it ("120 MB downloaded"). */
@@ -501,9 +518,14 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val text = com.jlees.miweather.summary.cleanSummary(nano.write(prompt))
             writing.remove(key)
-            if (text != null) summaries[key] = text
+            // (only each place's newest: one was kept for every forecast fetched, for as long as the app ran)
+            // (and only while it's for the forecast showing: an older one finishing last took the newer one's place)
+            if (text != null && store.forecasts[p.id]?.fetchedAt == f.fetchedAt) { summaries.keys.removeAll { it.startsWith("${p.id}@") }; summaries[key] = text }
         }
     }
+
+    // (Gemini Nano's clients let go with the app's screen: the binding to Android's AI service was held on)
+    override fun onCleared() { if (nanoLazy.isInitialized()) nano.close() }
 
     // ---- search
 
@@ -606,10 +628,9 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         Runtime.getRuntime().exit(0)
     }
 
-    /** Leaving the app: whatever changed since it was last on disk. */
     /**
-     * Everything written now (leaving the app), off the main thread: forecasts and the rest were written and synced there
-     * in onStop. On the process's own thread, so a ViewModel cleared meanwhile doesn't cut it off.
+     * Leaving the app (onStop): whatever changed since it was last on disk, written and synced now, off the main thread,
+     * on the process's own scope, so a ViewModel cleared meanwhile doesn't cut it off.
      */
     fun saveNow() { if (ready) saving.launch { listOfNotNull(settingsSaver, places.saver).forEach { it.writeNow() }; store.writeNow() } }
 }

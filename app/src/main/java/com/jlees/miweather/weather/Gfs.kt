@@ -56,6 +56,9 @@ object Gfs {
         return "$BASE/gfs.$day/$hh/atmos/gfs.t${hh}z.pgrb2.1p00.f${String.format(java.util.Locale.US, "%03d", hour)}"
     }
 
+    /** Whether [e] says a run isn't published (yet): Amazon's 404 (403 for a file not there), or its index lacking a field. */
+    internal fun missingRun(e: Throwable) = e.message.let { m -> m == "HTTP 404" || m == "HTTP 403" || m?.startsWith("no ") == true }
+
     /**
      * [fields] at [time] (a 3-hour step, unix seconds) from the newest run that has it: runs are tried from the newest
      * likely out (a run's files appear about 4 hours after it starts: asking for a newer one first only meets a miss),
@@ -65,7 +68,11 @@ object Gfs {
         var run = minOf(now - PUBLISHED_AFTER, time) / RUN_EVERY * RUN_EVERY
         repeat(5) {
             val hour = ((time - run) / 3600).toInt()
-            if (hour in 0..384) runCatching { return stepFrom(run, hour, time, fields) }
+            if (hour in 0..384) runCatching { return stepFrom(run, hour, time, fields) }.onFailure { e ->
+                // (an older run only when this one isn't there yet: a 404, or its index without the field; any other
+                // failure, the network's, is the same for every run, and five tries of a stalled connection took minutes)
+                if (!missingRun(e)) throw e
+            }
             run -= RUN_EVERY
         }
         throw IOException("no GFS for $time")

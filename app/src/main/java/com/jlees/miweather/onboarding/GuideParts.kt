@@ -156,7 +156,7 @@ internal fun GuideSheetView(sheet: GuideSheet, p: Float, onPill: (Rect) -> Unit,
                             SwipeActionRow(64.dp, onDelete = { places.remove(pl); onRemove() }, Modifier.then(if (i == 0) Modifier.onGloballyPositioned { onRow(it.boundsInRoot()) } else Modifier)) { GuideRow(pl) }
                         } }
                     } else listOf(
-                        Triple("straighten", "Units", "How temperatures and measures appear"), Triple("cloud", "Forecast", "Where the forecast comes from"),
+                        Triple("straighten", "Units", "How temperatures and measures appear"), Triple("cloud", "Forecast", "Where the forecast comes from and how it's summed up"),
                         Triple("notifications", "Notifications", "How mi. Weather tells you about the weather"), Triple("palette", "Look & Feel", "Colors, UI and haptics"),
                     ).forEachIndexed { i, (icon, title, sub) -> Box(Modifier.segment(i, 4)) { Item(icon, title, sub, trailing = { Sym("chevron_right", 22f, ui.cs.onSurfaceVariant) }) } }
                 }
