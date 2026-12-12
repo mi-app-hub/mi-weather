@@ -3,12 +3,19 @@
 // (places, saved forecasts, settings), since it's the same app signed with the same key.
 package com.jlees.miweather.update
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import android.app.Application
 import androidx.lifecycle.viewModelScope
 import com.jlees.miweather.Ask
 import com.jlees.miweather.BuildConfig
 import com.jlees.miweather.WeatherViewModel
 import com.jlees.miweather.ui.common.Notices
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -30,29 +37,39 @@ class Updater(private val vm: WeatherViewModel) {
         offer(release)
     }
 
+    /** A check from Settings › About under way: its row says so, and taps wait for it. */
+    var checking by mutableStateOf(false)
+        private set
+
     /** Settings › About: check now, and say so when there's nothing new. */
-    fun checkNow() = vm.viewModelScope.launch {
-        val current = BuildConfig.VERSION_NAME
-        if (BuildConfig.DEBUG) {
-            vm.ask = Ask("Development Build", "mi. Weather dev ($current) is a separate app for development and doesn't update from GitHub releases.")
-            return@launch
+    fun checkNow() {
+        if (checking) return
+        checking = true
+        vm.viewModelScope.launch {
+            try {
+                val current = BuildConfig.VERSION_NAME
+                if (BuildConfig.DEBUG) {
+                    vm.ask = Ask(str(R.string.development_build), str(R.string.mi_weather_dev_x_is_a, current))
+                    return@launch
+                }
+                Updates.check(current)
+                    .onSuccess { release -> if (release != null) offer(release) else vm.ask = Ask(str(R.string.up_to_date), str(R.string.mi_weather_x_is_the_latest, current)) }
+                    .onFailure { vm.ask = Ask(str(R.string.couldn_t_check_for_updates), str(R.string.github_couldn_t_be_reached_check)) }
+            } finally { checking = false }
         }
-        Updates.check(current)
-            .onSuccess { release -> if (release != null) offer(release) else vm.ask = Ask("Up to Date", "mi. Weather $current is the latest version.") }
-            .onFailure { vm.ask = Ask("Couldn't Check for Updates", "GitHub couldn't be reached. Check your connection and try again.") }
     }
 
     private fun offer(release: Release) {
         vm.ask = Ask(
-            "Update Available",
-            "mi. Weather ${release.version} is available (you have ${BuildConfig.VERSION_NAME}). Your places and settings stay as they are.",
-            confirm = "Install",
+            str(R.string.update_available),
+            str(R.string.mi_weather_x_is_available_you, release.version, BuildConfig.VERSION_NAME),
+            confirm = str(R.string.install),
         ) { install(release) }
     }
 
     private fun install(release: Release) = vm.viewModelScope.launch {
-        Notices.show("Downloading update…")
+        Notices.show(str(R.string.downloading_update))
         runCatching { Updates.downloadAndInstall(vm.getApplication<Application>(), release) }
-            .onFailure { vm.ask = Ask("Couldn't Update", "The update couldn't be downloaded. Check your connection and try again.") }
+            .onFailure { vm.ask = Ask(str(R.string.couldn_t_update), str(R.string.the_update_couldn_t_be_downloaded)) }
     }
 }

@@ -2,25 +2,29 @@
 // the NWS, Iowa State, NOAA GFS, GitHub), live, and whether the rings show under the forecast and on the radar.
 package com.jlees.miweather.ui.settings
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import com.jlees.miweather.WeatherViewModel
 import com.jlees.miweather.ui.UsageRing
 import com.jlees.miweather.ui.liveUse
 import com.jlees.miweather.weather.ApiUse
 import com.jlees.miweather.weather.ApiUses
 
-fun usageSection(vm: WeatherViewModel) = SettingsSection("usage", "Usage", "speed", "How much of each service's limit is in use", listOf(
-    SettingsRow("Usage Rings", "usage rings limit api calls requests show hide monitor open-meteo rainviewer") {
-        SwitchItem("speed", "Usage Rings", "Under the forecast and on the radar: how much of each service's limit is in use", vm.settings.usageRings) {
+fun usageSection(vm: WeatherViewModel) = SettingsSection("usage", str(R.string.usage), "speed", str(R.string.how_much_of_each_service_s), listOf(
+    SettingsRow(str(R.string.usage_rings), str(R.string.usage_rings_limit_api_calls_requests)) {
+        SwitchItem("speed", str(R.string.usage_rings), str(R.string.under_the_forecast_and_on_the), vm.settings.usageRings) {
             vm.updateSettings { copy(usageRings = it) }
         }
     },
-    SettingsRow("Open-Meteo", "usage open-meteo forecast limit calls day") { UseItem(vm, "cloud") { ApiUses.openMeteo() } },
-    SettingsRow("RainViewer", "usage rainviewer radar limit minute pictures") { UseItem(vm, "radar") { ApiUses.rainViewer() } },
-    SettingsRow("MET Norway", "usage met norway yr forecast blend") { UseItem(vm, "partly_cloudy_day") { ApiUses.metNorway() } },
-    SettingsRow("National Weather Service", "usage nws national weather service alerts us") { UseItem(vm, "warning") { ApiUses.nws() } },
-    SettingsRow("Iowa State (NOAA)", "usage iowa state mesonet noaa nexrad hrrr radar") { UseItem(vm, "rainy") { ApiUses.iowaState() } },
-    SettingsRow("NOAA GFS", "usage noaa gfs wind map forecast amazon open data") { UseItem(vm, "air") { ApiUses.noaaGfs() } },
-    SettingsRow("GitHub", "usage github updates limit hour") { UseItem(vm, "code") { ApiUses.gitHub() } },
+    SettingsRow(str(R.string.open_meteo), str(R.string.usage_open_meteo_forecast_limit_calls)) { UseItem(vm, "cloud") { ApiUses.openMeteo() } },
+    SettingsRow(str(R.string.rainviewer), str(R.string.usage_rainviewer_radar_limit_minute_pictures)) { UseItem(vm, "radar") { ApiUses.rainViewer() } },
+    SettingsRow(str(R.string.met_norway), str(R.string.usage_met_norway_yr_forecast_blend)) { UseItem(vm, "partly_cloudy_day") { ApiUses.metNorway() } },
+    SettingsRow(str(R.string.national_weather_service), str(R.string.usage_nws_national_weather_service_alerts)) { UseItem(vm, "warning") { ApiUses.nws() } },
+    SettingsRow(str(R.string.iowa_state_noaa), str(R.string.usage_iowa_state_mesonet_noaa_nexrad)) { UseItem(vm, "rainy") { ApiUses.iowaState() } },
+    SettingsRow(str(R.string.noaa_gfs), str(R.string.usage_noaa_gfs_wind_map_forecast)) { UseItem(vm, "air") { ApiUses.noaaGfs() } },
+    SettingsRow(str(R.string.github), str(R.string.usage_github_updates_limit_hour)) { UseItem(vm, "code") { ApiUses.gitHub() } },
 ))
 
 /** One service: its name, how much it's used in words, and its ring (tapped: what it is). */

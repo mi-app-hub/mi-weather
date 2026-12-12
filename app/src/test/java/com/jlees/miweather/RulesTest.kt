@@ -7,6 +7,8 @@ import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneOffset
 
+// (under Robolectric: its words come from the app's resources, in English, as Words reads them)
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 class RulesTest {
     private val us = Units.resolve("US", null, null, null, null, null)
     private val metric = Units.resolve("DE", null, null, null, null, null)
@@ -165,6 +167,14 @@ class RulesTest {
         assertTrue(notifiable(alert("Extreme"))); assertTrue(notifiable(alert("Severe"))); assertTrue(notifiable(alert("Moderate")))
         assertFalse("advisories show in the app only", notifiable(alert("Minor")))
         assertFalse(notifiable(alert("Unknown"))); assertFalse(notifiable(alert("")))
+        // in any language: NWS's and air.json's words are data, compared as they come (a pack that renames every shown
+        // word must change neither: in Spanish no warning sent a notification, and mugwort read as a tree, 2026-12-10)
+        com.jlees.miweather.ui.common.Words.pack = com.jlees.miweather.ui.common.Pack(java.util.Locale.forLanguageTag("xx"),
+            mapOf("extreme" to "X1", "severe" to "X2", "moderate" to "X3", "mugwort" to "X4"), emptyMap())
+        try {
+            assertTrue(notifiable(alert("Extreme"))); assertTrue(notifiable(alert("Severe"))); assertTrue(notifiable(alert("Moderate")))
+            assertEquals(pollenLevel("Ragweed", 60.0).step, pollenLevel("Mugwort", 60.0).step)
+        } finally { com.jlees.miweather.ui.common.Words.pack = null }
     }
 
     @Test fun alertsAnnouncedOnce() {
@@ -376,6 +386,30 @@ class RulesTest {
         assertFalse(goodFor(Outing.WALK, poor, 11)); assertNull(bestWindow(Outing.WALK, listOf(poor), z))
     }
 
+    @Test fun tracesAndBareNumbersComeFromValuesNotTheirWords() {
+        // (a translation may write "<0.01 in" without its "<", or the unit first: the rules never read the words back)
+        val inch = Units(TempUnit.F, WindUnit.MPH, RainUnit.IN, PressureUnit.INHG, DistanceUnit.MI)
+        assertTrue(inch.rainTrace(0.1)); assertFalse(inch.rainTrace(0.5)); assertFalse(inch.rainTrace(0.0))
+        assertTrue(inch.snowTrace(0.2)); assertFalse(inch.snowTrace(1.0))
+        assertEquals("29.92", inch.pressNumber(1013.2))
+        assertEquals("1013", Units(TempUnit.C, WindUnit.KMH, RainUnit.MM, PressureUnit.HPA, DistanceUnit.KM).pressNumber(1013.2))
+        com.jlees.miweather.ui.common.Words.pack = com.jlees.miweather.ui.common.Pack(java.util.Locale.forLanguageTag("xx"), mapOf("t_2f_in_2" to "under %.2f in"), emptyMap())
+        try { assertTrue(inch.rainTrace(0.1)) } finally { com.jlees.miweather.ui.common.Words.pack = null }
+    }
+
+    @Test fun theCardSaysWhenAsAPartOfTheDay() {
+        val z = java.time.ZoneOffset.UTC
+        val now = java.time.Instant.parse("2026-12-06T09:30:00Z").epochSecond
+        fun at(iso: String) = java.time.Instant.parse(iso).epochSecond.let { BestWindow(it, it + 3 * 3600, Hour(it, 10.0, 10.0, 0, 0.0, 1, true, 5.0, 0, 5.0, 50, 5.0, 1.0, 20000.0, 1013.0, 20)) }
+        assertEquals("Now", partOfDayLabel(at("2026-12-06T09:00:00Z"), now, z)) // (started: go now)
+        assertEquals("This morning", partOfDayLabel(at("2026-12-06T11:00:00Z"), now, z))
+        assertEquals("This afternoon", partOfDayLabel(at("2026-12-06T12:00:00Z"), now, z))
+        assertEquals("This evening", partOfDayLabel(at("2026-12-06T17:00:00Z"), now, z))
+        assertEquals("Tonight", partOfDayLabel(at("2026-12-06T21:00:00Z"), now, z))
+        assertEquals("Tomorrow morning", partOfDayLabel(at("2026-12-07T07:00:00Z"), now, z))
+        assertEquals("Tomorrow night", partOfDayLabel(at("2026-12-07T03:00:00Z"), now, z)) // (before 5 AM: still the night)
+    }
+
     @Test fun rainArrivesWhenTheRadarSaysItReachesThePlace() {
         val area = com.jlees.miweather.radar.Area(0.0, 0.0, 1.0, 1.0, 0f)
         // a 10 × 10 set, the place in the middle cell (5, 5); frames every 10 minutes, the newest radar the third
@@ -421,13 +455,14 @@ class RulesTest {
         assertNull(words(com.jlees.miweather.radar.RainArrival(false, null, null, false))) // (dry: nothing to say)
     }
 
-    @Test fun underATraceIsWrittenInThePhonesLocale() {
-        val was = java.util.Locale.getDefault()
+    @Test fun underATraceIsWrittenInTheAppsLanguage() {
+        // the app in German (as Android's per-app language, or the phone's, sets it): its numbers written the German way,
+        // "<0,1" beside "0,4" (the words are English until there's a German translation)
+        org.robolectric.RuntimeEnvironment.setQualifiers("de-rDE")
         try {
-            java.util.Locale.setDefault(java.util.Locale.GERMANY)
             val u = Units(TempUnit.C, WindUnit.KMH, RainUnit.MM, PressureUnit.HPA, DistanceUnit.KM)
             assertEquals("<0,1 mm", u.rainAmount(0.05)); assertEquals("0,4 mm", u.rainAmount(0.4))
-        } finally { java.util.Locale.setDefault(was) }
+        } finally { org.robolectric.RuntimeEnvironment.setQualifiers("en-rUS") }
     }
 
     @Test fun highPollenIsStrongestFirstWithinALevelToo() {

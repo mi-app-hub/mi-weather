@@ -7,6 +7,8 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 /** The forecast from more than one provider (Blend.kt), and the other providers' answers read (saved samples, offline). */
+// (under Robolectric: its words come from the app's resources, in English, as Words reads them)
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 class BlendTest {
     private fun res(name: String) = javaClass.getResource("/api/$name")!!.readText()
 

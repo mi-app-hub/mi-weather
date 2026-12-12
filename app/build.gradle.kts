@@ -18,8 +18,8 @@ android {
         applicationId = "com.jlees.miweather"
         minSdk = 26
         targetSdk = 36
-        versionCode = 110
-        versionName = "1.1.0"
+        versionCode = 120
+        versionName = "1.2.0"
     }
 
     signingConfigs {
@@ -53,6 +53,10 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // Android 13's per-app language: the languages the app has (res/values-<lang>/) listed for it, made from the
+    // resources (res/resources.properties names the default, English), so a new translation adds itself
+    androidResources { generateLocaleConfig = true }
 
     // Robolectric tests (Android code in plain unit tests) read the app's resources
     testOptions {

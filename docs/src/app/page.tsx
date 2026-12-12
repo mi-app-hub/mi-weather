@@ -161,6 +161,22 @@ export default function Home() {
           glowColor="pink"
         />
 
+        <FeatureDetail
+          image="/images/languages.jpg"
+          tag="Languages"
+          tagColor="text-on-primary-container bg-primary-container border-primary/20"
+          title="In your language."
+          description="Use mi. Weather in English or in Spanish, French, German, Italian, Portuguese (Brazil), Japanese, Chinese (Simplified) or Korean. Each is a small download you choose in Settings › Language, and the app switches on the spot: dates, times, numbers and every word on screen."
+          bullets={[
+            "About 65 KB a language, downloaded only when chosen",
+            "Switches instantly, with no restart",
+            "Kept up to date by itself",
+            "Request a Language asks for another"
+          ]}
+          imageSide="right"
+          glowColor="blue"
+        />
+
         <Inside />
 
       </div>

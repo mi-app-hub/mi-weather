@@ -29,8 +29,18 @@ import kotlin.math.sin
  */
 fun stormFlash(): Float {
     val p = (android.os.SystemClock.uptimeMillis() % 9000) / 1000f
-    return when { p in 1.2f..1.3f -> 1f - (p - 1.2f) / 0.1f; p in 1.45f..1.55f -> 0.6f; else -> 0f }
+    // (and one fired by shaking the temperature in a storm, Play: the same two strokes, from then)
+    val d = playNow() - tappedFlash
+    return maxOf(flashAt(p - 1.2f), flashAt(d))
 }
+
+/** A flash's two strokes, [s] seconds in. */
+private fun flashAt(s: Float) = when { s < 0f -> 0f; s <= 0.1f -> 1f - s / 0.1f; s in 0.25f..0.35f -> 0.6f; else -> 0f }
+
+private var tappedFlash = -100f
+
+/** The temperature shaken in a storm fires its flash now (Play, HeroEffects.kt), at most once every 4 seconds. */
+fun flashNow() { val now = playNow(); if (now - tappedFlash > 4f) tappedFlash = now }
 
 /** Whether the home page is wholly behind a sheet (the radar, Settings, a page): nothing of it moves then, unseen. */
 val LocalHomeCovered = compositionLocalOf { false }
@@ -125,11 +135,18 @@ fun LivingSky(now: Current, shown: () -> Float, modifier: Modifier = Modifier, s
     val awake by remember { derivedStateOf { shown() > 0.01f } }
     // (what shows, by Rules.kt's skyLook)
     val look = skyLook(now)
-    val rain = look.rain; val snow = look.snow; val fog = look.fog; val clouds = look.clouds; val stars = look.stars; val storm = look.storm
+    val storm = look.storm
+    // (each part eased to what it's become, read as it's drawn: a new forecast or another
+    // place brings the rain on and the stars out over a moment, where they switched at once)
+    val rainS = eased(look.rain); val snowS = eased(look.snow); val fogS = eased(if (look.fog) 1f else 0f); val cloudsS = eased(look.clouds)
+    val starsS = eased(if (look.stars) 1f else 0f); val sunS = eased(if (look.sun && sun != null) 1f else 0f)
+    // (which side the sun's light comes from: kept while it fades out after dark)
+    val sunSide = remember { floatArrayOf(0.25f) }
+    if (sun != null) sunSide[0] = sun
     val moving = awake && onScreen() && !animationsOff() && !LocalHomeCovered.current && look.moves(sunUp = sun != null)
     // seconds of motion, ticking while any of it shows (moving on as it fades: the user's ask, 2026-12-06), on screen and
     // not behind a sheet, with animations on: what falls 60 times a second, what only drifts 30
-    val t = rememberSeconds(moving, if (rain > 0f || snow > 0f) 60 else 30)
+    val t = rememberSeconds(moving, if (look.rain > 0f || look.snow > 0f) 60 else 30)
     // the same drops, flakes and stars every frame (and for every opening: the sky doesn't reshuffle)
     val seeds = remember { val r = java.util.Random(23); List(90) { floatArrayOf(r.nextFloat(), r.nextFloat(), 0.6f + r.nextFloat() * 0.8f) } }
     val cloudInk = if (dark) Color(0xFFC3CCD6) else Color.White
@@ -142,24 +159,25 @@ fun LivingSky(now: Current, shown: () -> Float, modifier: Modifier = Modifier, s
     Canvas(modifier.graphicsLayer { alpha = shown().coerceIn(0f, 1f) }) {
         if (shown() <= 0.01f) return@Canvas
         val time = t()
+        val rain = rainS.value; val snow = snowS.value; val fog = fogS.value; val clouds = cloudsS.value; val stars = starsS.value; val sunlit = sunS.value
         val h = size.height * 0.55f
         // (a sunny yellow, as the rays are: the user's ask, 2026-12-06)
         val light = if (dark) Color(0xFFFFD45E) else Color(0xFFFFD86E)
         brushes.at(size.width, h, dark, light, cloudInk, seeds)
         // (everything fades out toward the page's middle, so the cards and rows below sit on the plain sky)
         fun fade(y: Float) = (1f - y / h).coerceIn(0f, 1f)
-        if (stars) for (i in 0 until 40) {
+        if (stars > 0.01f) for (i in 0 until 40) {
             val sx = seeds[i][0]; val k = seeds[i][2]
             val y = seeds[i][1] * h * 0.8f
             val twinkle = 0.6f + 0.4f * sin((time * k * 0.4f + i) * 2 * PI).toFloat() // (slow: it blinked too fast)
-            drawCircle(Color.White.copy(alpha = 0.7f * twinkle * fade(y) * (1f - clouds)), (0.8f + k).dp.toPx() / 2, Offset(sx * size.width, y))
+            drawCircle(Color.White.copy(alpha = 0.7f * twinkle * fade(y) * (1f - clouds) * stars), (0.8f + k).dp.toPx() / 2, Offset(sx * size.width, y))
         }
         // the sun, by day in a clear or partly cloudy sky: no disc, only its light (the user's ask, 2026-12-06): a soft warm
         // bloom from the top corner on its side of the sky (the left in the morning, the right after noon) and faint rays
         // fanning out from it, their edges feathered (each drawn as a few widths, faint), breathing slowly
-        if (sun != null && look.sun) {
-            val strong = (1f - now.cloud / 80f).coerceIn(0.3f, 1f)
-            val left = sun < 0.5f
+        if (sunlit > 0.01f) {
+            val strong = (1f - clouds / 0.8f).coerceIn(0.3f, 1f) * sunlit
+            val left = sunSide[0] < 0.5f
             val o = Offset(if (left) -size.width * 0.06f else size.width * 1.06f, -h * 0.12f)
             translate(o.x, o.y) { drawCircle(brushes.bloom, size.width * 0.75f, Offset.Zero, alpha = (if (dark) 0.16f else 0.3f) * strong) }
             for (i in 0 until 7) {
@@ -187,14 +205,15 @@ fun LivingSky(now: Current, shown: () -> Float, modifier: Modifier = Modifier, s
         // clouds: a few drifting along the top, more the cloudier: each puffs on a flat base, lit on top and shaded
         // underneath, a picture made once (CloudPictures: its puffs don't darken where they overlap); the nearer ones
         // bigger, brighter and quicker than those behind
-        val count = look.cloudCount
+        // (as many as the cloud cover on its way has got to; the newest of them fading in)
+        val count = (clouds * 5 + 0.65f).toInt().coerceAtMost(5)
         for (i in 0 until count) {
             val s = seeds[40 + i]
             val near = (s[2] - 0.6f) / 0.8f // 0 far … 1 near
             val w = size.width * (0.26f + 0.24f * near)
             val x = ((s[0] * 1.5f + time * (0.006f + 0.012f * near)) % 1.5f - 0.25f) * size.width
             val y = h * (0.1f + 0.32f * s[1])
-            val alpha = (0.1f + 0.14f * clouds) * (0.6f + 0.4f * near) * fade(y)
+            val alpha = (0.1f + 0.14f * clouds) * (0.6f + 0.4f * near) * fade(y) * ((clouds * 5 - 0.5f - i) / 0.15f + 1f).coerceIn(0f, 1f)
             if (alpha <= 0.01f) continue
             // (each its own shape: 0.85 + 0.3 s[1])
             drawImage(cloudPictures.of(i, w, 0.85f + 0.3f * s[1], cloudInk, cloudShade, size.width, dark, this), Offset(x - w * 0.6f, y - w * 0.5f), alpha = alpha)
@@ -205,24 +224,25 @@ fun LivingSky(now: Current, shown: () -> Float, modifier: Modifier = Modifier, s
             val len = (14 + 16 * rain).dp.toPx()
             val y = ((s[1] + time * (0.55f + 0.3f * rain) * s[2]) % 1f) * (h + len) - len
             val x = (s[0] * size.width + (i / seeds.size) * 37f) % size.width
-            drawLine(drop.copy(alpha = (0.18f + 0.22f * rain) * fade(y)), Offset(x, y), Offset(x - len * 0.18f, y + len), 1.2.dp.toPx(), StrokeCap.Round)
+            // (coming on or easing off: fainter under a drizzle's strength)
+            drawLine(drop.copy(alpha = (0.18f + 0.22f * rain) * fade(y) * (rain * 4f).coerceAtMost(1f)), Offset(x, y), Offset(x - len * 0.18f, y + len), 1.2.dp.toPx(), StrokeCap.Round)
         }
         if (snow > 0f) for (i in 0 until (25 + 45 * snow).toInt()) {
             val s = seeds[i % seeds.size]
             val y = ((s[1] + time * 0.12f * s[2]) % 1f) * h
             val x = s[0] * size.width + sin((time * 0.16f * s[2] + i) * 2 * PI).toFloat() * 10.dp.toPx() // (a slow sway)
-            drawCircle(flake.copy(alpha = 0.8f * fade(y)), (1.4f + 1.3f * s[2]).dp.toPx(), Offset(x, y))
+            drawCircle(flake.copy(alpha = 0.8f * fade(y) * (snow * 2f).coerceAtMost(1f)), (1.4f + 1.3f * s[2]).dp.toPx(), Offset(x, y))
         }
         // fog: filling the whole of it, the temperature in it too (the user's ask, 2026-12-06): a veil, and big soft banks
         // over it, all but still, drifting a little
-        if (fog) {
-            drawRect(brushes.veil)
+        if (fog > 0.01f) {
+            drawRect(brushes.veil, alpha = fog)
             for (i in 0 until 7) {
                 val s = seeds[60 + i]
                 val r = bankRadius(size.width, s)
                 val cx = ((s[0] * 1.4f + time * 0.004f * s[2]) % 1.4f - 0.2f) * size.width
                 val cy = h * (0.08f + 0.8f * s[1]) + sin((time * 0.05f + i) * 2 * PI).toFloat() * h * 0.02f
-                val alpha = 0.2f * fade(cy * 0.6f)
+                val alpha = 0.2f * fade(cy * 0.6f) * fog
                 withTransform({ translate(cx, cy); scale(1f, 0.42f, Offset.Zero) }) { drawCircle(brushes.banks[i]!!, r, Offset.Zero, alpha = alpha) }
             }
         }
@@ -233,3 +253,7 @@ fun LivingSky(now: Current, shown: () -> Float, modifier: Modifier = Modifier, s
         }
     }
 }
+
+/** [v] eased to each new value over a moment, for reading as the sky's drawn (nothing composed again as it goes). */
+@Composable
+private fun eased(v: Float): State<Float> = androidx.compose.animation.core.animateFloatAsState(v, androidx.compose.animation.core.tween(450), label = "sky")

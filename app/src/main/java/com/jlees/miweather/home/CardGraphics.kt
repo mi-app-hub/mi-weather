@@ -6,6 +6,8 @@
 // a sweep or the wind's sway redraws without recomposing.
 package com.jlees.miweather.home
 
+import com.jlees.miweather.R
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -26,6 +28,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -80,10 +84,10 @@ fun rememberSweep(): () -> Float {
 
 /** What it feels like, on a bar from the real temperature (a ring) to the felt one (a dot), in temperature colours. */
 @Composable
-internal fun FeelsCard(c: Current, u: Units, modifier: Modifier, onClick: () -> Unit) = GlanceCard("thermostat", "Feels Like", modifier, onClick) { g ->
+internal fun FeelsCard(c: Current, u: Units, modifier: Modifier, onClick: () -> Unit) = GlanceCard("thermostat", str(R.string.feels_like), modifier, onClick) { g ->
     Value(u.t(c.feels))
     FeelsBar(c.temp, c.feels, g.progress, Modifier.fillMaxWidth().padding(top = 10.dp).height(14.dp))
-    Note("Actual ${u.t(c.temp)} · ${feelsNote(c.temp, c.feels, c.wind, c.humidity, c.isDay)}")
+    Note(str(R.string.actual_x_x, u.t(c.temp), feelsNote(c.temp, c.feels, c.wind, c.humidity, c.isDay)))
 }
 
 /** The real temperature (a ring) to the felt one (a dot), on a bar in temperature colours; its height sets its scale. */
@@ -110,10 +114,10 @@ fun FeelsBar(temp: Double, feels: Double, progress: () -> Float, modifier: Modif
 
 /** The wind's speed, and a weathervane: a compass with an arrow pointing where the wind blows, swaying with the gusts. */
 @Composable
-internal fun WindCard(c: Current, u: Units, modifier: Modifier, onClick: () -> Unit) = GlanceCard("air", "Wind", modifier, onClick) { g ->
+internal fun WindCard(c: Current, u: Units, modifier: Modifier, onClick: () -> Unit) = GlanceCard("air", str(R.string.wind), modifier, onClick) { g ->
     Value(u.windSpeed(c.wind))
     Weathervane(c.windDir, c.wind, c.gusts, g.inView, g.progress, Modifier.padding(top = 8.dp).size(96.dp).align(Alignment.CenterHorizontally))
-    Note("From the ${compass(c.windDir)} · gusts ${u.windSpeed(c.gusts)}")
+    Note(str(R.string.from_the_x_gusts_x, compass(c.windDir), u.windSpeed(c.gusts)))
 }
 
 /**
@@ -148,8 +152,9 @@ fun Weathervane(fromDeg: Int, wind: Double, gusts: Double, inView: Boolean, prog
             val a = Math.toRadians(i * 22.5 - 90); val l = (if (i % 4 == 0) 6.dp.toPx() else 3.dp.toPx()) * k
             drawLine(ring, Offset(o.x + (r - l) * cos(a).toFloat(), o.y + (r - l) * sin(a).toFloat()), Offset(o.x + r * cos(a).toFloat(), o.y + r * sin(a).toFloat()), 1.5.dp.toPx() * k)
         }
-        listOf("N" to 0, "E" to 90, "S" to 180, "W" to 270).forEach { (s, d) ->
-            val m = text.measure(s, labelStyle); val a = Math.toRadians(d - 90.0); val rr = r - 14.dp.toPx() * k
+        // (the four points in the compass's own words, as the wind's direction is said)
+        listOf(0, 90, 180, 270).forEach { d ->
+            val m = text.measure(compass(d), labelStyle); val a = Math.toRadians(d - 90.0); val rr = r - 14.dp.toPx() * k
             drawText(m, topLeft = Offset(o.x + rr * cos(a).toFloat() - m.size.width / 2, o.y + rr * sin(a).toFloat() - m.size.height / 2))
         }
         // it sweeps round from north to where the wind blows (opposite where it comes from), then sways
@@ -164,18 +169,18 @@ fun Weathervane(fromDeg: Int, wind: Double, gusts: Double, inView: Boolean, prog
 
 /** Today's rain, and the next 12 hours as bars: how likely (pale) and how much (full). */
 @Composable
-internal fun PrecipCard(f: Forecast, today: Day, u: Units, now: Long, h24: Boolean, modifier: Modifier, onClick: () -> Unit) = GlanceCard("water_drop", "Precipitation", modifier, onClick) { g ->
+internal fun PrecipCard(f: Forecast, today: Day, u: Units, now: Long, h24: Boolean, modifier: Modifier, onClick: () -> Unit) = GlanceCard("water_drop", str(R.string.precipitation), modifier, onClick) { g ->
     val ui = LocalUi.current
     val hours = upcoming(f, now).take(12)
     Row(verticalAlignment = Alignment.Bottom) {
         Column(Modifier.weight(0.42f)) {
             Value(u.rainAmount(today.precip))
-            Note("Today · ${today.pop}% chance" + (if (today.snow > 0) " · ${u.snowAmount(today.snow)} snow" else ""))
+            Note(str(R.string.today_x_chance, today.pop) + (if (today.snow > 0) str(R.string.x_snow, u.snowAmount(today.snow)) else ""))
         }
         Column(Modifier.weight(0.58f).padding(start = 12.dp)) {
             RainBars(hours, g.progress, Modifier.fillMaxWidth().height(56.dp))
             Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                hours.firstOrNull()?.let { Txt("Now", 11f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 1) }
+                hours.firstOrNull()?.let { Txt(str(R.string.now), 11f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 1) }
                 hours.lastOrNull()?.let { Txt(hourLabel(it.time, f.zone, h24), 11f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1) }
             }
         }
@@ -208,12 +213,12 @@ fun RainBars(hours: List<Hour>, progress: () -> Float, modifier: Modifier, lit: 
 
 /** Humidity as a drop filled to it, with the dew point and how the air feels. */
 @Composable
-internal fun HumidityCard(c: Current, u: Units, modifier: Modifier, onClick: () -> Unit) = GlanceCard("humidity_percentage", "Humidity", modifier, onClick) { g ->
+internal fun HumidityCard(c: Current, u: Units, modifier: Modifier, onClick: () -> Unit) = GlanceCard("humidity_percentage", str(R.string.humidity), modifier, onClick) { g ->
     Row(verticalAlignment = Alignment.CenterVertically) {
         Value("${c.humidity}%", Modifier.weight(1f))
         HumidityDrop(c.humidity, g.progress, Modifier.padding(top = 6.dp).size(40.dp, 52.dp))
     }
-    Note("Dew point ${u.t(c.dew)} · ${dewComfort(c.dew)}")
+    Note(str(R.string.dew_point_x_x, u.t(c.dew), dewComfort(c.dew)))
 }
 
 /** A drop filled to [humidity] (%): a point at the top, round at the bottom; its size sets its scale. */
@@ -238,10 +243,21 @@ fun HumidityDrop(humidity: Int, progress: () -> Float, modifier: Modifier) {
 
 /** The UV index on its five coloured bands, a marker at today's value now. */
 @Composable
-internal fun UvCard(uv: Double, peak: Double, modifier: Modifier, onClick: () -> Unit) = GlanceCard("clear_day", "UV Index", modifier, onClick) { g ->
-    Value("${uvShown(uv)} ${uvLevel(uv).label}")
+internal fun UvCard(uv: Double, peak: Double, modifier: Modifier, onClick: () -> Unit) = GlanceCard("clear_day", str(R.string.uv_index), modifier, onClick) { g ->
+    // (the level word goes down to the line under the arc when the two won't fit across even shrunk: "8 Very Hi…")
+    val full = "${uvShown(uv)} ${uvLevel(uv).label}"
+    val fits = textWidth(listOf(full), VALUE_MIN, LocalUi.current.extrabold) <= halfCardText()
+    Value(if (fits) full else "${uvShown(uv)}")
     UvArc(uv, g.progress, Modifier.fillMaxWidth().padding(top = 10.dp).height(48.dp))
-    Note("Today's peak ${uvShown(peak)} · ${uvLevel(peak).label}")
+    val peakNote = str(R.string.today_s_peak_x_x, uvShown(peak), uvLevel(peak).label)
+    Note(if (fits) peakNote else "${uvLevel(uv).label} · $peakNote")
+}
+
+/** About how wide a half-width card's text can be (the grid's sides and gap, and the card's own padding, taken off the page's width). */
+@Composable
+private fun halfCardText() = with(androidx.compose.ui.platform.LocalDensity.current) {
+    val page = minOf(androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp(), COMFORTABLE_WIDTH.dp)
+    (page - 52.dp) / 2 - 32.dp
 }
 
 /** The UV index on WHO's five coloured bands along a half circle, a marker at [uv]; its height sets its scale. */
@@ -270,9 +286,9 @@ fun UvArc(uv: Double, progress: () -> Float, modifier: Modifier, hole: Color = L
 @Composable
 internal fun SunCard(f: Forecast, ti: Int, now: Long, h24: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val today = f.days[ti]; val next = f.days.getOrNull(ti + 1)
-    val sunNext = listOfNotNull(today.sunrise.takeIf { it > now }?.let { "Sunrise" to it }, today.sunset.takeIf { it > now }?.let { "Sunset" to it },
-        next?.sunrise?.let { "Sunrise" to it }).firstOrNull { it.second > 0 }
-    GlanceCard("wb_twilight", sunNext?.first ?: "Daylight", modifier, onClick) { g ->
+    val sunNext = listOfNotNull(today.sunrise.takeIf { it > now }?.let { str(R.string.sunrise) to it }, today.sunset.takeIf { it > now }?.let { str(R.string.sunset) to it },
+        next?.sunrise?.let { str(R.string.sunrise) to it }).firstOrNull { it.second > 0 }
+    GlanceCard("wb_twilight", sunNext?.first ?: str(R.string.daylight), modifier, onClick) { g ->
         Value(sunNext?.let { clock(it.second, f.zone, h24) } ?: duration(today.daylight))
         SunArc(f, ti, now, h24, g.progress, Modifier.fillMaxWidth().padding(top = 8.dp).height(80.dp))
     }
@@ -328,13 +344,14 @@ fun SunArc(f: Forecast, ti: Int, at: Long, h24: Boolean, progress: () -> Float, 
             val center = androidx.compose.ui.text.style.TextAlign.Center
             if (night != null) {
                 // the night's ends: the sunset it began with, the sunrise it ends at
-                Txt("↓ " + clock(night.first, f.zone, h24), 12f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
-                Txt("Night ${duration((night.second - night.first).toDouble())}", 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 1, align = center)
-                Txt("↑ " + clock(night.second, f.zone, h24), 12f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
+                // (the arrows said as sunset and sunrise: TalkBack read "downwards arrow")
+                Txt("↓ " + clock(night.first, f.zone, h24), 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.said(str(R.string.sunset_at_x, clock(night.first, f.zone, h24))), maxLines = 1)
+                Txt(str(R.string.night_x, duration((night.second - night.first).toDouble())), 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 1, align = center)
+                Txt("↑ " + clock(night.second, f.zone, h24), 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.said(str(R.string.sunrise_at_x, clock(night.second, f.zone, h24))), maxLines = 1)
             } else {
-                if (today.sunrise > 0) Txt("↑ " + clock(today.sunrise, f.zone, h24), 12f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
-                Txt("Daylight ${duration(today.daylight)}", 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 1, align = center)
-                if (today.sunset > 0) Txt("↓ " + clock(today.sunset, f.zone, h24), 12f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
+                if (today.sunrise > 0) Txt("↑ " + clock(today.sunrise, f.zone, h24), 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.said(str(R.string.sunrise_at_x, clock(today.sunrise, f.zone, h24))), maxLines = 1)
+                Txt(str(R.string.daylight_x, duration(today.daylight)), 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 1, align = center)
+                if (today.sunset > 0) Txt("↓ " + clock(today.sunset, f.zone, h24), 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.said(str(R.string.sunset_at_x, clock(today.sunset, f.zone, h24))), maxLines = 1)
             }
         }
     }
@@ -342,7 +359,7 @@ fun SunArc(f: Forecast, ti: Int, at: Long, h24: Boolean, progress: () -> Float, 
 
 /** Pressure on a dial from a deep low to a strong high, which way it's heading in the middle. */
 @Composable
-internal fun PressureCard(c: Current, u: Units, trend: Trend, modifier: Modifier, onClick: () -> Unit) = GlanceCard(trend.symbol, "Pressure", modifier, onClick) { g ->
+internal fun PressureCard(c: Current, u: Units, trend: Trend, modifier: Modifier, onClick: () -> Unit) = GlanceCard(trend.symbol, str(R.string.pressure), modifier, onClick) { g ->
     Value(u.press(c.pressure))
     PressureDial(c.pressure, trend, g.progress, 72.dp, Modifier.padding(top = 8.dp).align(Alignment.CenterHorizontally))
     Note(trend.label)
@@ -366,7 +383,7 @@ fun PressureDial(hpa: Double, trend: Trend, progress: () -> Float, diameter: and
 
 /** Visibility as horizon lines going into the distance, more lit the farther you can see. */
 @Composable
-internal fun VisibilityCard(v: Double, u: Units, modifier: Modifier, onClick: () -> Unit) = GlanceCard("visibility", "Visibility", modifier, onClick) { g ->
+internal fun VisibilityCard(v: Double, u: Units, modifier: Modifier, onClick: () -> Unit) = GlanceCard("visibility", str(R.string.visibility), modifier, onClick) { g ->
     Value(u.dist(v))
     VisibilityLines(v, g.progress, Modifier.fillMaxWidth().padding(top = 10.dp).height(44.dp))
     Note(visibilityWord(v))
@@ -391,25 +408,25 @@ fun VisibilityLines(m: Double, progress: () -> Float, modifier: Modifier) {
 
 /** Tonight's moon as it looks, its name, how much is lit, and when it's next full. */
 @Composable
-internal fun MoonCard(now: Long, today: LocalDate, modifier: Modifier, onClick: () -> Unit) = GlanceCard("dark_mode", "Moon", modifier, onClick) { _ ->
+internal fun MoonCard(now: Long, today: LocalDate, modifier: Modifier, onClick: () -> Unit) = GlanceCard("dark_mode", str(R.string.moon), modifier, onClick) { _ ->
     val m = moon(now)
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         MoonDisc(m.symbolTurn, 52.dp, dark = LocalUi.current.cs.surfaceContainerLow)
         Column(Modifier.padding(start = 12.dp)) {
             Txt(m.name, 16f, LocalUi.current.cs.onSurface, LocalUi.current.bold, maxLines = 2)
-            Txt("${m.illumination}% lit", 13f, LocalUi.current.cs.onSurfaceVariant, LocalUi.current.regular)
+            Txt(str(R.string.x_lit, m.illumination), 13f, LocalUi.current.cs.onSurfaceVariant, LocalUi.current.regular)
         }
     }
-    Note(if (m.name == "Full Moon") "Full tonight" else "Full moon " + dayLabel(m.nextFull, today).let { if (it == "Today" || it == "Tomorrow") it.lowercase() else it })
+    Note(if (m.age in 12.92..16.61) str(R.string.full_tonight) else str(R.string.full_moon_x, dayLabel(m.nextFull, today).let { if (m.nextFull <= today.plusDays(1)) com.jlees.miweather.ui.common.lower(it) else it }))
 }
 
 /** The air quality index on its six coloured bands, a marker at now. */
 @Composable
-internal fun AirCard(aqi: Int, us: Boolean, modifier: Modifier, onClick: () -> Unit) = GlanceCard("masks", "Air Quality", modifier, onClick) { g ->
+internal fun AirCard(aqi: Int, us: Boolean, modifier: Modifier, onClick: () -> Unit) = GlanceCard("masks", str(R.string.air_quality), modifier, onClick) { g ->
     val level = if (us) usAqiLevel(aqi) else euAqiLevel(aqi)
     Value("$aqi")
     AqiBar(aqi, us, g.progress, Modifier.fillMaxWidth().padding(top = 12.dp).height(16.dp))
-    Note(level.label + if (us) " · US AQI" else " · European AQI")
+    Note(level.label + if (us) str(R.string.us_aqi) else str(R.string.european_aqi))
 }
 
 /** The air quality index on its six coloured bands, a marker at [aqi]; its height sets its scale. */
@@ -427,33 +444,50 @@ fun AqiBar(aqi: Int, us: Boolean, progress: () -> Float, modifier: Modifier, hol
 
 /** The three strongest pollens as bars, coloured by how much they bother people. */
 @Composable
-internal fun PollenCard(pollen: Map<String, Double>, modifier: Modifier, onClick: () -> Unit) = GlanceCard("local_florist", "Pollen", modifier, onClick) { g ->
+internal fun PollenCard(pollen: Map<String, Double>, modifier: Modifier, onClick: () -> Unit) = GlanceCard("local_florist", str(R.string.pollen), modifier, onClick) { g ->
     val ui = LocalUi.current
     val top = pollen.map { (type, grains) -> type to pollenLevel(type, grains) }.sortedByDescending { it.second.step }.take(3)
     Value(top.first().second.label)
+    // (the names' column as wide as the longest name shown, and a gap)
+    val nameW = textWidth(top.map { pollenName(it.first) }, 12f, ui.semibold, atLeast = spWidth(64) - 8.dp) + 8.dp
     Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         top.forEach { (type, level) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt(type, 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(spWidth(64)), maxLines = 1)
+            // (TalkBack: "Grass: High", the bar silent)
+            Row(Modifier.said(str(R.string.label_x_value_x, pollenName(type), level.label)), verticalAlignment = Alignment.CenterVertically) {
+                Txt(pollenName(type), 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(nameW), maxLines = 1)
                 LevelBar(level.step, 4, POLLEN_COLORS[level.step.coerceIn(0, 4)], g.progress, Modifier.weight(1f).height(8.dp))
             }
         }
     }
 }
 
-/** Best Time: for a walk, a run and a ride, the next day's good hours as a bar each, the best stretch brightest, and when. */
+/**
+ * Best Time: for a walk, a run and a ride (each its symbol), the next day as a bar of 3-hour blocks, the best stretch
+ * brightest, and when as a part of the day ("This afternoon"); the page has it hour by hour (the user's ask,
+ * 2026-12-08: the hours and their times crowded the card, and longer words, translated, were cut off).
+ */
 @Composable
-internal fun BestTimeCard(f: Forecast, now: Long, h24: Boolean, modifier: Modifier, onClick: () -> Unit) = GlanceCard("schedule", "Best Time", modifier, onClick) { g ->
+internal fun BestTimeCard(f: Forecast, now: Long, h24: Boolean, modifier: Modifier, onClick: () -> Unit) = GlanceCard("schedule", str(R.string.best_time), modifier, onClick) { g ->
     val ui = LocalUi.current
     val next = upcoming(f, now).take(24)
-    Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Outing.entries.forEach { o ->
-            val w = bestWindow(o, next, f.zone)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt(o.label, 13f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(with(androidx.compose.ui.platform.LocalDensity.current) { (44 * ui.fontScale).sp.toDp() }), maxLines = 1) // (as wide as the text size makes it: it read "W…", and the bars still start together)
-                OutingBar(o, next, f.zone, w, g.progress, Modifier.weight(1f).height(10.dp))
-                Txt(w?.let { spanLabel(it.start, it.end, now, f.zone, h24) } ?: "No good time", 13f, if (w != null) ui.cs.onSurface else ui.cs.onSurfaceVariant, ui.bold,
-                    Modifier.padding(start = 12.dp).widthIn(min = 72.dp), maxLines = 1, align = androidx.compose.ui.text.style.TextAlign.End)
+    val windows = Outing.entries.map { it to bestWindow(it, next, f.zone) }
+    val words = windows.map { (_, w) -> w?.let { partOfDayLabel(it, now, f.zone) } ?: str(R.string.no_good_time) }
+    // (three columns, so the bars line up: the symbols, the bars, and the words as wide as the longest takes, never cut,
+    // however long the language makes them; TalkBack reads them a row at a time, "Walk: This afternoon", not column by column)
+    val rowH = 26.dp
+    Row(Modifier.padding(top = 10.dp).said(windows.indices.joinToString("; ") { str(R.string.label_x_value_x, windows[it].first.label, words[it]) }),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            windows.forEach { (o, _) -> Box(Modifier.height(rowH), contentAlignment = Alignment.Center) { Sym(o.symbol, 20f, ui.cs.onSurfaceVariant, label = o.label) } }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            windows.forEach { (o, w) -> Box(Modifier.height(rowH), contentAlignment = Alignment.Center) { OutingBar(o, next, f.zone, w, g.progress, Modifier.fillMaxWidth().height(10.dp), block = 3) } }
+        }
+        Column(Modifier.width(IntrinsicSize.Max).padding(start = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
+            windows.forEachIndexed { i, (_, w) ->
+                Box(Modifier.height(rowH), contentAlignment = Alignment.CenterEnd) {
+                    Txt(words[i], 13f, if (w != null) ui.cs.onSurface else ui.cs.onSurfaceVariant, ui.bold, maxLines = 1)
+                }
             }
         }
     }
@@ -461,21 +495,23 @@ internal fun BestTimeCard(f: Forecast, now: Long, h24: Boolean, modifier: Modifi
 
 /**
  * The [hours] for outing [o] as a bar: each good hour filled (fuller the better), the best stretch [best] in full, the
- * rest the track; [lit]: one hour picked, outlined. Its height sets its scale.
+ * rest the track; [lit]: one hour picked, outlined. Its height sets its scale. [block]: hours a slot (the card's 3, the
+ * page's 1), a slot as good as its best hour and in the best stretch if any of its hours is.
  */
 @Composable
-fun OutingBar(o: Outing, hours: List<Hour>, zone: java.time.ZoneId, best: BestWindow?, progress: () -> Float, modifier: Modifier, lit: Int? = null) {
+fun OutingBar(o: Outing, hours: List<Hour>, zone: java.time.ZoneId, best: BestWindow?, progress: () -> Float, modifier: Modifier, lit: Int? = null, block: Int = 1) {
     val ui = LocalUi.current
     val track = ui.cs.surfaceContainerLow; val fill = ui.cs.primary; val mark = ui.cs.onSurface
-    val scores = remember(hours, o) { hours.map { outingScore(o, it, java.time.Instant.ofEpochSecond(it.time).atZone(zone).hour) } }
+    val slots = remember(hours, o, block) {
+        hours.chunked(block).map { hs -> hs.mapNotNull { outingScore(o, it, java.time.Instant.ofEpochSecond(it.time).atZone(zone).hour) }.maxOrNull() to hs }
+    }
     Canvas(modifier) {
-        if (hours.isEmpty()) return@Canvas
-        val slot = size.width / hours.size; val gap = 1.5.dp.toPx(); val r = CornerRadius(size.height / 3)
-        val shown = (hours.size * progress()).toInt()
-        hours.forEachIndexed { i, h ->
+        if (slots.isEmpty()) return@Canvas
+        val slot = size.width / slots.size; val gap = (if (block > 1) 3f else 1.5f).dp.toPx(); val r = CornerRadius(size.height / 3)
+        val shown = (slots.size * progress()).toInt()
+        slots.forEachIndexed { i, (s, hs) ->
             val x = i * slot
-            val s = scores[i]
-            val inBest = best != null && h.time >= best.start && h.time < best.end
+            val inBest = best != null && hs.any { it.time >= best.start && it.time < best.end }
             val color = when { i >= shown -> track; inBest -> fill; s != null && s >= GOOD_OUTING -> fill.copy(alpha = 0.18f + 0.3f * s / 100f); else -> track }
             drawRoundRect(color, Offset(x + gap / 2, 0f), Size(slot - gap, size.height), r)
             if (lit == i) drawRoundRect(mark, Offset(x + gap / 2, 0f), Size(slot - gap, size.height), r, style = Stroke(1.5.dp.toPx()))
@@ -485,6 +521,9 @@ fun OutingBar(o: Outing, hours: List<Hour>, zone: java.time.ZoneId, best: BestWi
 
 /** Radar: the rain around the place now on a small map (it also gets the radar ready, so it opens at once); opens the radar. */
 @Composable
-internal fun RadarCard(vm: WeatherViewModel, p: Place, modifier: Modifier) = GlanceCard("radar", "Radar", modifier, { vm.open(Page.Radar, up = true) }) {
+internal fun RadarCard(vm: WeatherViewModel, p: Place, modifier: Modifier) = GlanceCard("radar", str(R.string.radar), modifier, { vm.open(Page.Radar, up = true) }) {
     com.jlees.miweather.radar.RadarGlance(vm, p, Modifier.padding(top = 12.dp))
 }
+
+/** Read by TalkBack as [words], in place of what's drawn inside (arrows, bars, columns read one by one). */
+internal fun Modifier.said(words: String) = clearAndSetSemantics { contentDescription = words }

@@ -5,6 +5,10 @@
 // with its highs and lows (the user's asks, 2026-12-04/05).
 package com.jlees.miweather.radar
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -34,9 +38,10 @@ import com.jlees.miweather.weather.Grid
 import com.jlees.miweather.weather.Units
 import kotlin.math.pow
 
-enum class RadarLayer(val label: String, val icon: String, val forecast: Boolean = false, val radar: Boolean = false) {
-    RAIN("Rain", "rainy", radar = true), SNOW("Snow", "weather_snowy", radar = true),
-    WIND("Wind", "air", true), TEMPERATURE("Temperature", "thermostat", true), PRESSURE("Pressure", "compress", true),
+enum class RadarLayer(@androidx.annotation.StringRes private val labelId: Int, val icon: String, val forecast: Boolean = false, val radar: Boolean = false) {
+    RAIN(R.string.rain, "rainy", radar = true), SNOW(R.string.snow, "weather_snowy", radar = true),
+    WIND(R.string.wind, "air", true), TEMPERATURE(R.string.temperature, "thermostat", true), PRESSURE(R.string.pressure, "compress", true);
+    val label: String get() = str(labelId)
 }
 
 /** A grid and the part of the world it was made for. */
@@ -201,7 +206,7 @@ internal fun DrawScope.drawIsobars(g: GridHere, m: Moment, sx: (Double) -> Float
         val big = text.measure(if (high) "H" else "L", style.copy(fontSize = 24.sp, color = Color(if (high) 0xFF42A5F5 else 0xFFEF5350)))
         // (fading with the grid: H and L stayed at full strength, the old grid's and the new one's both showing)
         drawText(big, topLeft = Offset(x - big.size.width / 2, y - big.size.height / 2), alpha = alpha, shadow = halo)
-        val t = text.measure(u.press(v[r * cols + c].toDouble()).substringBefore(' '), style)
+        val t = text.measure(u.pressNumber(v[r * cols + c].toDouble()), style)
         drawText(t, topLeft = Offset(x - t.size.width / 2, y + big.size.height / 2), alpha = alpha, shadow = halo)
     }
 }

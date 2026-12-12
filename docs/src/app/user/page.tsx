@@ -7,7 +7,8 @@ import { motion } from "framer-motion";
 import { DeviceMockup } from "@/components/device-mockup";
 import {
   ArrowLeftRight, ArrowUp, Bell, CalendarDays, Clock, CloudSun, Hand, Info, LayoutGrid, LocateFixed,
-  MapPin, Navigation, Palette, Plus, Radar, RefreshCw, Ruler, Search, Settings2, ShieldCheck, TriangleAlert, Upload, Wind,
+  Languages, MapPin, Navigation, Palette, Plus, Radar, RefreshCw, Ruler, Search, Settings2, ShieldCheck, TriangleAlert, Upload, Wind,
+  Pointer,
 } from "lucide-react";
 
 /** A guide section: its icon and title, then what's in it. */
@@ -62,10 +63,11 @@ export default function UserDocs() {
               <Para>The home page is today&apos;s weather at one of your places: the temperature large, what it feels like, the day&apos;s high and low, and a line about what&apos;s coming (&ldquo;Rain likely from 3 PM&rdquo;, &ldquo;Dry for the next 24 hours&rdquo;). While it rains or snows, or when it&apos;s due in the next twelve hours, a block above the next 24 hours says when it starts or stops, how hard, and how much in all (tap it for the Precipitation page, every hour). When the forecast expects rain or snow soon, the radar times it to the minute instead: &ldquo;Rain in about 25 minutes&rdquo;, &ldquo;Rain stopping in about 20 minutes&rdquo; (Settings › Home Page › Rain Arrival). Under it, how today compares with yesterday.</Para>
               <Para>The weather moves behind it: clouds drifting, rain or snow falling, fog, stars on a clear night and the sun&apos;s light on a clear day (Settings › Look &amp; Feel › Living Sky, with the Weather Color Style). The big temperature is dressed for it too: rain running down the numbers and dripping off them, snow settled on top, icicles and frost in hard cold, mist in fog, a storm&apos;s flash (Settings › Look &amp; Feel › Temperature Effects). They move while you&apos;re at the top of the page and fade away as you scroll.</Para>
               <div className="grid gap-6">
-                <GuideItem icon={<Clock size={20} />} title="Next 24 hours" desc="Each hour's sky, temperature and chance of rain, as cards or as a graph (Settings › Home Page), with the next sunrise or sunset. Tap for Hour by Hour." />
+                <GuideItem icon={<Clock size={20} />} title="Next 24 hours" desc="Each hour's sky, temperature and chance of rain, as cards or as a graph (Settings › Home Page), with the next sunrise or sunset. Tap an hour for Hour by Hour, opened at that hour." />
                 <GuideItem icon={<CalendarDays size={20} />} title="16 days" desc="Each day's sky, chance of rain, and its low to high as a bar on the shown days' scale, so warm days sit to the right. Tap a day for its page. A week shows at first; Show All 16 Days opens the rest." />
                 <GuideItem icon={<LayoutGrid size={20} />} title="A card for every number" desc="Feels like, wind, humidity, UV, rain, pressure, visibility, sun (and after dark, the night with the moon moving across it), moon, air quality and pollen, each with a graphic to read at a glance. Each opens a page that explains it. Hold a card and drag it onto another to rearrange them, and switch any off in Settings › Home Page › Panels." />
-                <GuideItem icon={<Clock size={20} />} title="Best Time" desc="When in the next day is best for a walk, a run or a ride, from each hour&apos;s temperature, rain, wind and sun. Its page shows every hour; drag along the bars to see what each is good for." />
+                <GuideItem icon={<Clock size={20} />} title="Best Time" desc="When in the next day is best for a walk, a run or a ride, from each hour&apos;s temperature, rain, wind and sun: a bar of 3-hour blocks for each, and the best time as part of the day (&ldquo;This afternoon&rdquo;). Its page shows every hour; drag along the bars to see what each is good for." />
+                <GuideItem icon={<Pointer size={20} />} title="Play with the temperature" desc="Pull the big temperature and it stretches toward your finger; let go and it springs back, throwing off the rain, snow or icicles it&apos;s wearing. The top of the page fills the screen down to Next 24 Hours, which always sits above the Pill. Settings › Look &amp; Feel › Playful Temperature." />
                 <GuideItem icon={<ArrowLeftRight size={20} />} title="Swipe between places" desc="Swipe the forecast sideways; the dots under the name say where you are." />
                 <GuideItem icon={<RefreshCw size={20} />} title="Always fresh" desc="The forecast refreshes when you open the app, if it&apos;s 15 minutes old, and you can pull down to refresh once it is (sooner, it says when you can). That keeps several places well within Open-Meteo&apos;s free daily limit. An old forecast says how old it is, in red." />
               </div>
@@ -90,7 +92,7 @@ export default function UserDocs() {
             </Section>
 
             <Section id="places" icon={<MapPin size={24} />} title="Places">
-              <Para>Add as many places as you like. On the Places page, swipe a place left to remove it (with Undo), or right to move it up: the widget and the morning forecast show your top place.</Para>
+              <Para>Add as many places as you like. On the Places page, swipe a place left to remove it (with Undo), or right to move it to the top, and hold a place to drag it anywhere: the widget and the morning forecast show your top place. Adding a place from search has an Undo too.</Para>
               <div className="grid gap-6">
                 <GuideItem icon={<LocateFixed size={20} />} title="My Location" desc="The weather where you are, pinned at the top. It asks for your location the first time, takes a new approximate fix when you open the app (or tap Update Now), and rounds it to about a kilometre. Turn on Settings › Notifications › Update My Location to have it follow you while the app is closed too." />
                 <GuideItem icon={<ArrowUp size={20} />} title="Your top place" desc="What the widgets show (My Location when you have it: it&apos;s pinned at the top). Notifications are always about My Location." />
@@ -142,10 +144,11 @@ export default function UserDocs() {
                 <SettingItem title="Accent Color" desc="Your wallpaper's colours (Android 12+), or one of mi.'s; Ice by default. With the mi. Color Style." />
                 <SettingItem title="App Icon" desc="How mi. Weather looks on your home screen: the cloud on near-black (Dark) or near-white (Light)." />
                 <SettingItem title="Living Sky" desc="Clouds, rain, snow, fog, stars and the sun's light behind the home page. On by default; with the Weather Color Style." />
+                <SettingItem title="Playful Temperature" desc="Pull the temperature about and flick off what&apos;s on it. On by default." />
                 <SettingItem title="Temperature Effects" desc="Rain running off the number, snow on it, ice, mist, warmth in great heat. On by default." />
                 <SettingItem title="Font Size" desc="The app's text size, 80% to 120%." />
                 <SettingItem title="Font" desc="Standard, Rounded or the phone's own." />
-                <SettingItem title="Pan Overflowed Text" desc="Text that doesn't fit slides to show the rest, in the places you choose." />
+                <SettingItem title="Scroll Long Text" desc="Text that doesn't fit slides to show the rest, in the places you choose." />
                 <SettingItem title="Corners" desc="Square, Soft or Round." />
                 <SettingItem title="List Spacing" desc="Compact, Normal or Airy." />
                 <SettingItem title="List Style" desc="Cards or Table." />
@@ -161,7 +164,7 @@ export default function UserDocs() {
               </SettingsSection>
               <SettingsSection title="Radar" icon={<Radar size={16} />}>
                 <SettingItem title="Style" id="setting-radar-style" desc="How rain and snow look on the radar: Smooth, shapes that morph as it plays; or Original, the radar's own pictures. Also on the radar itself." />
-                <SettingItem title="GPU Acceleration" id="setting-radar-gpu" desc="On by default: Smooth is drawn by your phone&apos;s graphics chip, so it plays, scrubs and pans without stutter, and the chip also reads the radar&apos;s pictures where that&apos;s quicker on your phone. Off, it&apos;s drawn by the processor, slower. Needs Android 13 or newer; before that it&apos;s grayed out and Smooth always uses the processor." />
+                <SettingItem title="GPU Acceleration" id="setting-radar-gpu" desc="On by default: draws the Smooth radar on your phone&apos;s graphics chip, smoother and cooler (Android 13 and newer). Hidden with the Original style." />
                 <SettingItem title="Source" id="setting-radar-source" desc="NOAA (the default): in the lower 48 states NOAA&apos;s NEXRAD radar every 5 minutes and HRRR forecast radar to about 16 hours ahead, from Iowa State University; or RainViewer, worldwide, with tighter limits (100 pictures a minute per network). Each source is used alone, and the map is shaded wherever the chosen one has no radar." />
                 <SettingItem title="Colors" id="setting-radar-colors" desc="The colours of rain and snow on the radar, each shown as a little radar: Classic, Theme (your app's colours), Ocean, Sunset, Aurora, Heat, Vivid or Colorblind Safe. Tap the colour key on the radar to choose here too." />
                 <SettingItem title="Warnings" id="setting-radar-warnings" desc="On by default: the National Weather Service&apos;s tornado, storm and flood warnings outlined on the radar in the US (tap one to read it). Off, they aren&apos;t drawn or fetched. Also on the radar: tap the colour key." />
@@ -174,6 +177,9 @@ export default function UserDocs() {
               <SettingsSection title="Gestures" icon={<Hand size={16} />}>
                 <SettingItem title="Long Press to Search" desc="Hold the Pill to search places." />
                 <SettingItem title="Pull to Refresh" desc="Pull down at the top of the forecast to update it." />
+              </SettingsSection>
+              <SettingsSection title="Language" icon={<Languages size={16} />}>
+                <SettingItem title="Language" desc="Which language mi. Weather uses: English, built in, or Spanish, French, German, Italian, Portuguese (Brazil), Japanese, Chinese (Simplified) or Korean, each a download of about 65 KB from mi. Weather&apos;s GitHub releases. The app switches on the spot, and a language in use is kept up to date by itself. Remove one you&apos;re not using; Request a Language asks for another." />
               </SettingsSection>
               <SettingsSection title="Backup & Reset" icon={<Upload size={16} />} id="your-data">
                 <SettingItem title="Back Up" desc="Save your places and settings to one file." />

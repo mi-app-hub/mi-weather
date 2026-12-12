@@ -8,6 +8,8 @@
 // from Settings › About › Gesture Walkthrough. The copy's parts are in GuideParts.kt.
 package com.jlees.miweather.onboarding
 
+import com.jlees.miweather.R
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
@@ -38,6 +40,13 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
@@ -51,25 +60,29 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /** One thing a step asks you to try: a line in the caption's checklist. [leaves]: going back out of the step's sheet. */
-private enum class Task(val label: String, val leaves: Boolean = false) {
-    REMOVE("Swipe a place left to remove it"),
-    LEAVE_PLACES("Swipe the search Pill left to go back", leaves = true),
-    LEAVE_RADAR("Swipe the radar's Pill down to go back", leaves = true),
-    LEAVE_SETTINGS("Swipe the search Pill right to go back", leaves = true),
+private enum class Task(@androidx.annotation.StringRes private val labelId: Int, val leaves: Boolean = false) {
+    REMOVE(R.string.swipe_a_place_left_to_remove),
+    LEAVE_PLACES(R.string.swipe_the_search_pill_left_to, leaves = true),
+    LEAVE_RADAR(R.string.swipe_the_radar_s_pill_down, leaves = true),
+    LEAVE_SETTINGS(R.string.swipe_the_search_pill_right_to, leaves = true);
+    val label: String get() = str(labelId)
 }
 
 /** The tour. [inside]: the caption once the step's sheet is open. [chips]: what the step needs, ticked off as it's done. */
-private enum class Step(val title: String, val text: String, val inside: String = "", val chips: List<Task> = emptyList(), val sheet: GuideSheet? = null) {
-    PLACES("Your Places", "Swipe the Pill right for your places.",
-        "My Location stays at the top and follows you. Swipe a place left to remove it.", listOf(Task.REMOVE, Task.LEAVE_PLACES), GuideSheet.PLACES),
-    RADAR("Radar", "Swipe the Pill up for the radar.", "Precipitation, wind, temperature and pressure are just above its Pill.", listOf(Task.LEAVE_RADAR), GuideSheet.RADAR),
-    SETTINGS("Settings", "Swipe the Pill left for Settings.", "Every setting is here. Inside a section, swipe its Pill right to go up a level.",
+private enum class Step(@androidx.annotation.StringRes private val titleId: Int, @androidx.annotation.StringRes private val textId: Int, @androidx.annotation.StringRes private val insideId: Int = 0, val chips: List<Task> = emptyList(), val sheet: GuideSheet? = null) {
+    PLACES(R.string.your_places, R.string.swipe_the_pill_right_for_your,
+        R.string.my_location_stays_at_the_top, listOf(Task.REMOVE, Task.LEAVE_PLACES), GuideSheet.PLACES),
+    RADAR(R.string.radar, R.string.swipe_the_pill_up_for_the, R.string.precipitation_wind_temperature_and_pressure_are, listOf(Task.LEAVE_RADAR), GuideSheet.RADAR),
+    SETTINGS(R.string.settings, R.string.swipe_the_pill_left_for_settings, R.string.every_setting_is_here_inside_a,
         listOf(Task.LEAVE_SETTINGS), GuideSheet.SETTINGS),
-    SEARCH("Search", "Hold the Pill to search for a place."),
-    NEXT("Your Next Place", "Swipe the forecast sideways to move between your places."),
-    REFRESH("Refresh", "Pull down at the top of the forecast to update it."),
-    CARDS("Move the Cards", "Hold a card, then drag it onto the other to swap them."),
-    DONE("You're All Set", "That's every gesture. Enjoy mi. Weather."),
+    SEARCH(R.string.search, R.string.hold_the_pill_to_search_for),
+    NEXT(R.string.your_next_place, R.string.swipe_the_forecast_sideways_to_move),
+    REFRESH(R.string.refresh_2, R.string.pull_down_at_the_top_of),
+    CARDS(R.string.move_the_cards, R.string.hold_a_card_then_drag_it),
+    DONE(R.string.you_re_all_set, R.string.that_s_every_gesture_enjoy_mi);
+    val title: String get() = str(titleId)
+    val text: String get() = str(textId)
+    val inside: String get() = if (insideId == 0) "" else str(insideId)
 }
 
 @Composable
@@ -112,7 +125,6 @@ fun Walkthrough(vm: WeatherViewModel) {
         lit += t; haptics?.tick()
         if (step.chips.all { it in lit }) complete()
     }
-    BackHandler { finish() }
 
     // ---- the copy's state
     var placeAt by remember { mutableIntStateOf(0) }
@@ -122,7 +134,7 @@ fun Walkthrough(vm: WeatherViewModel) {
     var pull by remember { mutableFloatStateOf(0f) } // how far the forecast's been pulled down (dp)
     var refreshing by remember { mutableStateOf(false) }
     var sheetOpened by remember { mutableStateOf(false) }
-    var cards by remember { mutableStateOf(listOf("air" to "Wind", "humidity_percentage" to "Humidity")) }
+    var cards by remember { mutableStateOf(listOf("air" to str(R.string.wind), "humidity_percentage" to str(R.string.humidity))) }
     var lifted by remember { mutableStateOf<String?>(null) }
     var lift by remember { mutableStateOf(Offset.Zero) }
     var barRect by remember { mutableStateOf<Rect?>(null) }
@@ -131,6 +143,18 @@ fun Walkthrough(vm: WeatherViewModel) {
     var topRect by remember { mutableStateOf<Rect?>(null) }
     val cardRects = remember { mutableStateMapOf<String, Rect>() }
     LaunchedEffect(step) { sheetP.snapTo(0f); sheetOpened = false }
+    // Back closes a practice sheet that's open, else goes back a step; only from the first does it end the tour (it ended
+    // the whole walkthrough from any step)
+    BackHandler {
+        when {
+            step.sheet != null && sheetP.value > 0f -> scope.launch { sheetP.animateTo(0f, Motion.switcher) }
+            at > 0 -> { at--; stepDone = false; lit.clear(); pull = 0f; refreshing = false; scope.launch { shift.snapTo(0f); search.snapTo(0f) } }
+            else -> finish()
+        }
+    }
+    // with TalkBack the gestures can't be tried (each touch explores): Next, filled, moves on, and the copy is hidden from it
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val exploring = remember { ctx.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
 
     /** How far a swipe on the main bar's Pill pulls [s] in (0..1), 1:1 with the finger: right for the left one, left for the right, up for the bottom. */
     fun pullIn(s: GuideSheet, x: Float, y: Float) = s.side.dx * x / screenW + s.side.dy * y / screenH
@@ -182,11 +206,11 @@ fun Walkthrough(vm: WeatherViewModel) {
         // ---- the main bar, where it always is: Places · ( Radar  +  ⋮ ) · Settings
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp).widthIn(max = COMFORTABLE_WIDTH.dp),
+                .padding(start = 16.dp, end = 16.dp, bottom = 12.dp).widthIn(max = COMFORTABLE_WIDTH.dp).clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
         ) {
             val s = search.value
-            Box(Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = 1f - s }) { EdgeButton("location_on", "Places") {} }
+            Box(Modifier.align(Alignment.CenterStart).graphicsLayer { alpha = 1f - s }) { EdgeButton("location_on", str(R.string.places)) {} }
             Box(
                 Modifier.onGloballyPositioned { barRect = it.boundsInRoot() }
                     .pillLongPress(step == Step.SEARCH) {
@@ -212,10 +236,10 @@ fun Walkthrough(vm: WeatherViewModel) {
                 // its buttons explain themselves: the tour is for gestures
                 if (s < 0.5f) Box(Modifier.graphicsLayer { alpha = 1f - s * 2f }) { MainBarButtons(onRadar = {}, onAdd = {}, onMenu = {}) }
                 else Box(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 10.dp).graphicsLayer { alpha = (s - 0.5f) * 2f }, contentAlignment = Alignment.Center) {
-                    GuideField("Search for a place")
+                    GuideField(str(R.string.search_for_a_place_2))
                 }
             }
-            Box(Modifier.align(Alignment.CenterEnd).graphicsLayer { alpha = 1f - s }) { EdgeButton("settings", "Settings") {} }
+            Box(Modifier.align(Alignment.CenterEnd).graphicsLayer { alpha = 1f - s }) { EdgeButton("settings", str(R.string.settings)) {} }
         }
 
         // ---- the step's sheet, coming in from its side with the finger
@@ -276,16 +300,18 @@ fun Walkthrough(vm: WeatherViewModel) {
         // header stays in view); at the top otherwise, out of the Pill's way
         val low = (sheetOpen && sheetP.value > 0.5f) || step == Step.NEXT || step == Step.REFRESH || step == Step.DONE
         val bias by animateFloatAsState(if (low) 1f else -1f, Motion.spatial(), label = "caption")
-        Box(Modifier.fillMaxSize().zIndex(9f).windowInsetsPadding(WindowInsets.systemBars).padding(top = 8.dp, bottom = 96.dp)) {
+        // (read first by TalkBack, announced as each step comes: the copy around it is hidden from it)
+        Box(Modifier.fillMaxSize().zIndex(9f).semantics { isTraversalGroup = true; traversalIndex = -1f }.windowInsetsPadding(WindowInsets.systemBars).padding(top = 8.dp, bottom = 96.dp)) {
             Column(
-                Modifier.align(BiasAlignment(0f, bias)).padding(horizontal = 16.dp).widthIn(max = COMFORTABLE_WIDTH.dp).fillMaxWidth()
+                Modifier.align(BiasAlignment(0f, bias)).semantics { liveRegion = LiveRegionMode.Polite }
+                    .padding(horizontal = 16.dp).widthIn(max = COMFORTABLE_WIDTH.dp).fillMaxWidth()
                     .shadow(8.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(ui.cs.surfaceContainerHigh).padding(20.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.weight(1f).clearAndSetSemantics { contentDescription = str(R.string.walkthrough_step_x_of_y, steps.indexOf(step) + 1, steps.size) }, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         steps.forEach { s -> Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(if (steps.indexOf(s) <= steps.indexOf(step)) ui.cs.primary else ui.cs.outlineVariant)) }
                     }
-                    if (step != Step.DONE) TextButton(onClick = ::finish, Modifier.padding(start = 8.dp)) { Txt("Skip", 15f, ui.cs.primary, ui.semibold) }
+                    if (step != Step.DONE) TextButton(onClick = ::finish, Modifier.padding(start = 8.dp)) { Txt(str(R.string.skip), 15f, ui.cs.primary, ui.semibold) }
                 }
                 Txt(step.title, 22f, ui.cs.onSurface, ui.extrabold, Modifier.padding(top = 8.dp))
                 Txt(if (sheetP.value >= 1f && step.inside.isNotEmpty()) step.inside else step.text, 15f, ui.cs.onSurfaceVariant, ui.regular, Modifier.padding(top = 4.dp), lineHeight = 22f)
@@ -297,15 +323,15 @@ fun Walkthrough(vm: WeatherViewModel) {
                 }
                 if (shown.isNotEmpty()) Column(Modifier.padding(top = 12.dp).animateContentSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) { shown.forEach { Check(it.label, it in lit) } }
                 if (step == Step.DONE) Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) {
-                    Button(onClick = ::finish) { Txt("Show the Weather", 15f, ui.cs.onPrimary, ui.semibold) }
+                    Button(onClick = ::finish) { Txt(str(R.string.show_the_weather), 15f, ui.cs.onPrimary, ui.semibold) }
                 } else Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.animation.AnimatedVisibility(
                         stepDone,
                         enter = androidx.compose.animation.scaleIn(spring(0.5f, 500f), initialScale = 0.5f) + androidx.compose.animation.fadeIn(Motion.enter(150)),
                         exit = androidx.compose.animation.fadeOut(Motion.exit(100)),
-                    ) { Row(verticalAlignment = Alignment.CenterVertically) { Sym("check", 20f, ui.cs.primary, Modifier.padding(end = 6.dp)); Txt("Nice!", 15f, ui.cs.primary, ui.semibold) } }
+                    ) { Row(verticalAlignment = Alignment.CenterVertically) { Sym("check", 20f, ui.cs.primary, Modifier.padding(end = 6.dp)); Txt(str(R.string.nice), 15f, ui.cs.primary, ui.semibold) } }
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = {
+                    val next = {
                         // skipping a step leaves the copy where that step would have
                         scope.launch {
                             when (step) {
@@ -315,7 +341,10 @@ fun Walkthrough(vm: WeatherViewModel) {
                             }
                             advance()
                         }
-                    }) { Txt("Next", 15f, ui.cs.onSurfaceVariant, ui.semibold) }
+                        Unit
+                    }
+                    if (exploring) Button(onClick = next) { Txt(str(R.string.next), 15f, ui.cs.onPrimary, ui.semibold) }
+                    else TextButton(onClick = next) { Txt(str(R.string.next), 15f, ui.cs.onSurfaceVariant, ui.semibold) }
                 }
             }
         }

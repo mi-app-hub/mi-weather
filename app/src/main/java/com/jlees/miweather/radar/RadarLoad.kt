@@ -8,6 +8,10 @@
 // moment), then the full detail, the shapes sharpening into it (RadarPage, GpuMorph.kt).
 package com.jlees.miweather.radar
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import com.jlees.miweather.weather.GfsField
@@ -274,10 +278,10 @@ fun originalFrames(rv: List<RainFrame>, us: Pair<Long, Long?>?, snow: Boolean): 
     val (all, ahead) = usTimeline(latest, run)
     // the same NEXRAD times as Smooth's (every 10 minutes): one timeline in both styles, the same moment at the same place
     val past = smoothPast(all)
-    val radar = past.map { t -> SourceFrame(t, 8, 256, ::inUsTile, zoomAt = { zi -> nexradZoom(smoothLevel(zi.toFloat(), true)) }) { z, x, y -> Iem.n0q(t, z, x, y) } }
+    val radar = past.map { t -> SourceFrame(t, 8, 256, ::inUsTile, zoomAt = { zi -> nexradZoom(smoothLevel(zi.toFloat(), true)) }) { z, x, y -> nexradOnly(Iem.n0q(t, z, x, y), refp = false) } }
     val last = radar.lastOrNull()?.time ?: return emptyList<SourceFrame>() to -1
     val forecast = if (run == null) emptyList() else ahead.mapNotNull { (t, m) ->
-        if (m == null || t <= last) null else SourceFrame(t, 7, 256, ::inUsTile, zoomAt = { zi -> hrrrZoom(smoothLevel(zi.toFloat(), true)) }) { z, x, y -> Iem.refp(run, m, z, x, y) }
+        if (m == null || t <= last) null else SourceFrame(t, 7, 256, ::inUsTile, zoomAt = { zi -> hrrrZoom(smoothLevel(zi.toFloat(), true)) }) { z, x, y -> nexradOnly(Iem.refp(run, m, z, x, y), refp = true) }
     }
     return radar + forecast to radar.lastIndex
 }
@@ -289,7 +293,7 @@ internal fun rainViewerTiles(level: Int): Pair<Int, Int> = if (level >= 1) (leve
  * The stages the radar's rain is made ready in, shown as the Pill's loading bar: a quick look at every frame, then the
  * frames around now in full detail, then the rest.
  */
-enum class LoadStage(val label: String) { QUICK("quick look"), NEAR("around now in detail"), ALL("everything in detail") }
+enum class LoadStage(@androidx.annotation.StringRes private val labelId: Int) { QUICK(R.string.quick_look), NEAR(R.string.around_now_in_detail), ALL(R.string.everything_in_detail); val label: String get() = str(labelId) }
 
 /**
  * Smooth's timeline, known before any of it's read (the scrubber looks the same from the start, whatever's loaded), and

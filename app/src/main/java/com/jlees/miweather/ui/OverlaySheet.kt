@@ -1,6 +1,8 @@
 // The full-screen sheet that the pages and Settings open in.
 package com.jlees.miweather.ui
 
+import com.jlees.miweather.R
+
 
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.animation.core.Animatable
@@ -57,8 +59,8 @@ fun OverlaySheet(
         ) { Column(Modifier.widthIn(max = COMFORTABLE_WIDTH.dp).fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (header != null) Box(Modifier.weight(1f).padding(end = 12.dp)) { header() }
-                else Txt("Settings", 28f, ui.cs.onSurface, ui.extrabold, Modifier.weight(1f))
-                FilledTonalIconButton(onClick = onClose) { Sym("close", 24f, ui.cs.onSecondaryContainer, label = "Close") }
+                else Txt(str(R.string.settings), 28f, ui.cs.onSurface, ui.extrabold, Modifier.weight(1f))
+                FilledTonalIconButton(onClick = onClose) { Sym("close", 24f, ui.cs.onSecondaryContainer, label = str(R.string.close)) }
             }
             // a tap on nothing in particular (an empty page, the space between rows) puts the keyboard away
             val focusManager = androidx.compose.ui.platform.LocalFocusManager.current

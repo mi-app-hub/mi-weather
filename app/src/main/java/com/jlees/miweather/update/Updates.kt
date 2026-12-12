@@ -3,6 +3,10 @@
 // the manifest and PRIVACY.md.)
 package com.jlees.miweather.update
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider

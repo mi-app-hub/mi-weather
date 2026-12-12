@@ -1,5 +1,7 @@
 package com.jlees.miweather.ui.common
 
+import com.jlees.miweather.R
+
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 
 import androidx.compose.ui.semantics.customActions
@@ -50,9 +52,11 @@ import kotlin.math.roundToInt
 fun SwipeActionRow(
     rowHeight: Dp?, onDelete: () -> Unit, modifier: Modifier = Modifier, onEdit: (() -> Unit)? = null,
     /** The right swipe's icon and screen-reader name (mi. Weather: pin). */
-    editIcon: String = "edit", editLabel: String = "Edit",
+    editIcon: String = "edit", editLabel: String = str(R.string.edit),
     /** The left swipe's screen-reader name, in the app's own word for it (mi. Weather's places: Remove). */
-    deleteLabel: String = "Delete",
+    deleteLabel: String = str(R.string.delete),
+    /** More of the row's own actions for screen readers, after these (mi. Weather's places: Move up, Move down). */
+    moreActions: List<CustomAccessibilityAction> = emptyList(),
     content: @Composable () -> Unit,
 ) {
     val ui = LocalUi.current
@@ -93,7 +97,7 @@ fun SwipeActionRow(
             val actions = listOfNotNull(
                 CustomAccessibilityAction(deleteLabel) { onDelete(); true },
                 onEdit?.let { edit -> CustomAccessibilityAction(editLabel) { edit(); true } },
-            )
+            ) + moreActions
             Box(
                 Modifier.semantics { customActions = actions }.offset { IntOffset(tx.roundToInt(), 0) }.draggable(
                     rememberDraggableState { d ->

@@ -5,6 +5,11 @@
 // on a dry day; when it is, it reads what the home page's Radar card reads on opening, kept and shared with it.
 package com.jlees.miweather.radar
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+import com.jlees.miweather.ui.common.plural
+
 import android.content.Context
 import com.jlees.miweather.data.RadarSource
 import com.jlees.miweather.data.Settings
@@ -70,20 +75,20 @@ fun arrivalAt(set: RainBlobs, x: Double, y: Double, snow: Boolean = set.snow): R
  * PM", "Rain stopping in about 20 minutes", "Rain for two hours or more" (or an hour: as far as the radar looked); null when there's nothing to say (it's passed).
  */
 fun arrivalWords(a: RainArrival, now: Long, zone: ZoneId, h24: Boolean): String? {
-    val what = if (a.snow) "Snow" else "Rain"
+    val what = if (a.snow) str(R.string.snow) else str(R.string.rain)
     fun inAbout(t: Long): String {
         val m = ((t - now) / 60.0 / 5).let { kotlin.math.round(it) * 5 }.toInt()
-        return when { m < 5 -> "any minute now"; m <= 60 -> "in about $m minutes"; else -> "around ${clock(t, zone, h24)}" }
+        return when { m < 5 -> str(R.string.any_minute_now); m <= 60 -> plural(R.plurals.in_about_minutes, m); else -> str(R.string.around_x, clock(t, zone, h24)) }
     }
     fun lasting(s: Long, e: Long): String {
         val m = ((e - s) / 60.0 / 10).let { kotlin.math.round(it) * 10 }.toInt().coerceAtLeast(10)
-        return when { m < 60 -> "for about $m minutes"; m < 90 -> "for about an hour"; else -> "for about ${(m + 30) / 60} hours" }
+        return when { m < 60 -> plural(R.plurals.for_about_minutes, m); m < 90 -> str(R.string.for_about_an_hour); else -> plural(R.plurals.for_about_hours, (m + 30) / 60) }
     }
     return when {
-        a.raining && a.ends != null -> if (a.ends <= now) null else "$what stopping ${inAbout(a.ends)}"
-        a.raining -> "$what for ${if (a.reach >= 2 * 3600 - 600) "two hours" else "an hour"} or more"
+        a.raining && a.ends != null -> if (a.ends <= now) null else str(R.string.x_stopping_x, what, inAbout(a.ends))
+        a.raining -> str(R.string.x_for_x_or_more, what, str(if (a.reach >= 2 * 3600 - 600) R.string.two_hours else R.string.an_hour))
         a.starts != null && a.starts + 600 < now -> null // (it should have come by now: an old reading)
-        a.starts != null -> "$what ${inAbout(a.starts)}" + (a.ends?.let { ", ${lasting(a.starts, it)}" } ?: "")
+        a.starts != null -> str(R.string.x_x_rain_starts, what, inAbout(a.starts)).let { said -> a.ends?.let { str(R.string.x_comma_y, said, lasting(a.starts, it)) } ?: said }
         else -> null
     }
 }
@@ -136,9 +141,9 @@ fun rainSoonNotice(radar: RainArrival?, f: Forecast, now: Long, zone: ZoneId, h2
     if (radar != null) {
         val starts = radar.starts?.takeIf { !radar.raining && it - now <= 90 * 60 } ?: return null
         val words = arrivalWords(radar, now, zone, h24) ?: return null
-        return SoonNotice(starts, radar.snow, if (radar.snow) "Snow soon" else "Rain soon", words)
+        return SoonNotice(starts, radar.snow, if (radar.snow) str(R.string.snow_soon) else str(R.string.rain_soon), words)
     }
     val h = rainSoon(f, now) ?: return null
-    val what = if (snowy(h)) "Snow" else "Rain"
-    return SoonNotice(h.time, snowy(h), "$what soon", "$what likely from around ${clock(h.time, zone, h24)} · ${h.pop}% chance")
+    val what = if (snowy(h)) str(R.string.snow) else str(R.string.rain)
+    return SoonNotice(h.time, snowy(h), str(R.string.x_soon, what), str(R.string.x_likely_from_around_x_x, what, clock(h.time, zone, h24), h.pop))
 }

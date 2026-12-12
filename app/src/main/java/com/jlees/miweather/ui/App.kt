@@ -2,8 +2,11 @@
 // menus, dialogs and notices.
 package com.jlees.miweather.ui
 
+import com.jlees.miweather.R
+
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import android.app.Activity
 import android.content.pm.ActivityInfo
@@ -127,7 +130,7 @@ fun App(vm: WeatherViewModel, activity: Activity) = MiTheme(vm.settings, activit
         if (sheetShown != Sheet.NONE) Box(Modifier.fillMaxSize().zIndex(160f).then(
             // (a pane, announced by its title; hidden in turn under a dialog)
             if (overlay) Modifier.clearAndSetSemantics {}
-            else Modifier.semantics { paneTitle = if (sheetShown == Sheet.SETTINGS) "Settings" else vm.pages.lastOrNull()?.let { pageTitle(vm, it) } ?: "" },
+            else Modifier.semantics { paneTitle = if (sheetShown == Sheet.SETTINGS) str(R.string.settings) else vm.pages.lastOrNull()?.let { pageTitle(vm, it) } ?: "" },
         )) { CompositionLocalProvider(LocalPan provides s.pans(PanArea.SETTINGS)) {
             OverlaySheet(
                 sheetX, statusDp, imeDp, { closeSheet() },
@@ -140,13 +143,14 @@ fun App(vm: WeatherViewModel, activity: Activity) = MiTheme(vm.settings, activit
                 morphContent = { MainBarButtons({}, {}, {}) },
                 header = {
                     when {
-                        sheetShown == Sheet.SETTINGS -> Txt("Settings", 28f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
+                        // (each title a heading to TalkBack)
+                        sheetShown == Sheet.SETTINGS -> Txt(str(R.string.settings), 28f, ui.cs.onSurface, ui.extrabold, Modifier.semantics { heading() }, maxLines = 1)
                         // a page further in: a back arrow and a smaller title, as Settings' sections have
                         vm.pages.size > 1 -> Row(Modifier.offset(x = (-16).dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = { vm.back() }) { Sym("arrow_back", 24f, ui.cs.onSurface, label = "Back") }
-                            Txt(vm.pages.last().let { pageTitle(vm, it) }, 22f, ui.cs.onSurface, ui.bold, Modifier.padding(start = 4.dp), maxLines = 1)
+                            IconButton(onClick = { vm.back() }) { Sym("arrow_back", 24f, ui.cs.onSurface, label = str(R.string.back)) }
+                            Txt(vm.pages.last().let { pageTitle(vm, it) }, 22f, ui.cs.onSurface, ui.bold, Modifier.padding(start = 4.dp).semantics { heading() }, maxLines = 1)
                         }
-                        else -> Txt(vm.pages.lastOrNull()?.let { pageTitle(vm, it) } ?: "", 28f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
+                        else -> Txt(vm.pages.lastOrNull()?.let { pageTitle(vm, it) } ?: "", 28f, ui.cs.onSurface, ui.extrabold, Modifier.semantics { heading() }, maxLines = 1)
                     }
                 },
             ) {

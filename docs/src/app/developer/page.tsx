@@ -25,9 +25,10 @@ const PROJECT_STRUCTURE = `
 │       │   ├── widgets/               # The Today widget
 │       │   ├── onboarding/            # The gesture walkthrough
 │       │   ├── update/                # GitHub release checks and installs, What's New
-│       │   ├── data/ logic/           # Settings, JSON storage, backups; accent colours, feedback links
-│       │   └── ui/                    # App shell, theme, sheets, dialogs; settings/ (one file per section)
-│       └── res/                       # Google Sans Flex, Material Symbols, launcher icon, widget layout
+│       │   ├── data/ logic/           # Settings, JSON storage, backups, language packs; accent colours, feedback links
+│       │   └── ui/                    # App shell, theme, sheets, dialogs; settings/ (one file per section); common/Words.kt (every shown word)
+│       └── res/                       # Strings (English), Google Sans Flex, Material Symbols, launcher icon, widget layout
+├── translations/              # Language packs (<lang>.json), checked by scripts/build_language_packs.py
 ├── docs/                      # This website (Next.js; colours from scripts/theme.mjs)
 └── PRIVACY.md                 # The privacy policy, kept true by the code
 `.trim();

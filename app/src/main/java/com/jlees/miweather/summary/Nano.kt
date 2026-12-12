@@ -3,6 +3,10 @@
 // leaves the phone. Phones without AICore (most before 2024) can't have it, and the setting says so.
 package com.jlees.miweather.summary
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.prompt.Generation
@@ -73,8 +77,8 @@ class WeatherNano(private val context: android.content.Context) {
     /** Asks the phone to fetch Gemini Nano: its progress ("120 MB downloaded"), then "done" or "failed". */
     fun download(): Flow<String> = model.download().map { s ->
         when (s) {
-            is DownloadStatus.DownloadStarted -> "Starting…"
-            is DownloadStatus.DownloadProgress -> "${s.totalBytesDownloaded / 1_000_000} MB downloaded"
+            is DownloadStatus.DownloadStarted -> str(R.string.starting)
+            is DownloadStatus.DownloadProgress -> str(R.string.x_mb_downloaded, s.totalBytesDownloaded / 1_000_000)
             DownloadStatus.DownloadCompleted -> "done"
             is DownloadStatus.DownloadFailed -> "failed"
         }

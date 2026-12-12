@@ -31,7 +31,7 @@ internal val inUnitTests: Boolean = runCatching { Class.forName("org.junit.runne
 
 object Http {
     /** The text at [url]; throws IOException on any failure (no network, a timeout, an error status). Never on the main thread. */
-    fun get(url: String, accept: String = "application/json", userAgent: String? = null): String = bytes(url, accept, userAgent).decodeToString()
+    fun get(url: String, accept: String = "application/json", userAgent: String? = null, limit: Int = Int.MAX_VALUE): String = bytes(url, accept, userAgent, limit = limit).decodeToString()
 
     init {
         // connections kept open for the next request to the same host (the radar asks for a couple of hundred pictures
@@ -40,7 +40,7 @@ object Http {
     }
 
     /** The bytes at [url] ([range]: only those bytes of it, as GFS's fields are read out of its big files). */
-    fun bytes(url: String, accept: String = "*/*", userAgent: String? = null, range: LongRange? = null): ByteArray {
+    fun bytes(url: String, accept: String = "*/*", userAgent: String? = null, range: LongRange? = null, limit: Int = Int.MAX_VALUE, wanted: () -> Boolean = { true }): ByteArray {
         val host = url.substringAfter("://").substringBefore('/')
         // debug installs on saved samples ask no server at all, every API the app uses (the radar's tiles, NOAA's newest
         // times, RainViewer, GFS and the NWS's warnings went to the real servers from emulators, Iowa State's included:
@@ -64,7 +64,19 @@ object Http {
             if (code == 429) turnedAway(host, c)
             if (code !in 200..299) throw IOException("HTTP $code")
             // read to the end and closed, the connection goes back to be used again (not disconnected: that closes it)
-            return (if (c.contentEncoding == "gzip") GZIPInputStream(c.inputStream) else c.inputStream).use { it.readBytes() }
+            // ([limit]: a file that should be small refused past it, never read whole into memory; [wanted]: asked between
+            // pieces, so a download the person cancels stops at once, the connection dropped)
+            if (c.contentLengthLong > limit) throw IOException("more than $limit bytes")
+            return (if (c.contentEncoding == "gzip") GZIPInputStream(c.inputStream) else c.inputStream).use { input ->
+                if (limit == Int.MAX_VALUE) input.readBytes() else {
+                    val out = java.io.ByteArrayOutputStream(); val piece = ByteArray(64 shl 10)
+                    while (true) {
+                        if (!wanted()) throw java.util.concurrent.CancellationException("not wanted any more")
+                        val n = input.read(piece); if (n < 0) break; out.write(piece, 0, n); if (out.size() > limit) throw IOException("more than $limit bytes")
+                    }
+                    out.toByteArray()
+                }
+            }
         } catch (e: Exception) { c.disconnect(); throw e }
     }
 
@@ -116,7 +128,7 @@ object Http {
     fun waitLeft(host: String) = ((until[host] ?: 0L) - System.currentTimeMillis()).coerceAtLeast(0)
 
     /** What to say when [host] couldn't be had: its limit reached, or plainly couldn't reach it, named [name]. */
-    fun failure(host: String, name: String) = if (limited(host)) "$name's limit was reached on this network" else "Couldn't reach $name"
+    fun failure(host: String, name: String) = com.jlees.miweather.ui.common.str(if (limited(host)) com.jlees.miweather.R.string.x_limit_reached else com.jlees.miweather.R.string.couldnt_reach_x, name)
 }
 
 /**
@@ -190,7 +202,7 @@ object OpenMeteo {
     fun search(q: String): List<Place> {
         if (Samples.on) return emptyList()
         fun ask(name: String) = parseSearch(Http.get(
-            "https://geocoding-api.open-meteo.com/v1/search?name=${Http.enc(name)}&count=20&language=${Locale.getDefault().language}&format=json",
+            "https://geocoding-api.open-meteo.com/v1/search?name=${Http.enc(name)}&count=20&language=${com.jlees.miweather.ui.common.Words.locale.language}&format=json",
         ).also { OpenMeteoUse.record(1f) })
         val found = ask(q)
         val words = q.split(Regex("[,\\s]+")).filter { it.isNotBlank() }
@@ -202,7 +214,7 @@ object OpenMeteo {
 
     fun parseForecast(text: String, now: Long): Forecast {
         val o = json.parseToJsonElement(text).jsonObject
-        val c = o.obj("current"); val h = Fields(o.obj("hourly")); val d = Fields(o.obj("daily"))
+        val c = o.obj("current"); val h = o.obj("hourly"); val d = o.obj("daily")
         val offset = o.num("utc_offset_seconds")?.toInt() ?: 0
         val ht = h.longs("time")
         // the model's last hours and day can come back empty (null): dropped, rather than read as 0°
@@ -494,14 +506,10 @@ object RainViewer {
 // ---- small JSON helpers (lenient: a missing or null value is a default, never a crash)
 
 
-/** An hourly or daily block of Open-Meteo's answer, read leniently (a missing or null value is a default). */
-private class Fields(private val o: JsonObject) {
-    fun dn(k: String, i: Int): Double? = o.dn(k, i)
-    fun d(k: String, i: Int) = dn(k, i) ?: 0.0
-    fun i(k: String, i: Int) = dn(k, i)?.toInt() ?: 0
-    fun l(k: String, i: Int) = dn(k, i)?.toLong() ?: 0L
-    fun longs(k: String) = o.longs(k)
-}
+// (an hourly or daily block of Open-Meteo's answer, read leniently: a missing or null value is a default)
+private fun JsonObject.d(k: String, i: Int) = dn(k, i) ?: 0.0
+private fun JsonObject.i(k: String, i: Int) = dn(k, i)?.toInt() ?: 0
+private fun JsonObject.l(k: String, i: Int) = dn(k, i)?.toLong() ?: 0L
 
 private fun JsonObject.obj(k: String) = (this[k] as? JsonObject) ?: JsonObject(emptyMap())
 private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content

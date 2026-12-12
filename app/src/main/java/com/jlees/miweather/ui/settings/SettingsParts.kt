@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.jlees.miweather.ui.common.*
 
@@ -38,7 +40,8 @@ internal fun TopBarOver(bg: Color, bar: @Composable () -> Unit, content: @Compos
 @Composable
 internal fun SectionHeader(icon: String?, title: String) {
     val ui = LocalUi.current
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    // (a heading to TalkBack, so its headings list jumps between them; the detail pages' Heading too)
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { heading() }.padding(start = 8.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) Sym(icon, 18f, ui.cs.primary, Modifier.padding(end = 8.dp))
         Txt(title, 15f, ui.cs.primary, ui.bold)
     }

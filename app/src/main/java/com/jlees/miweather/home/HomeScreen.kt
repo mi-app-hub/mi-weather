@@ -7,6 +7,8 @@
 // (always mi.'s) opens your places, the radar, adding a place, and Settings.
 package com.jlees.miweather.home
 
+import com.jlees.miweather.R
+
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.animateContentSize
@@ -49,6 +51,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import kotlin.math.floor
 import com.jlees.miweather.weather.*
 import kotlinx.coroutines.delay
@@ -58,8 +64,20 @@ import kotlinx.coroutines.delay
 fun homeTopColor(vm: WeatherViewModel): Color {
     val bg = homeBackground()
     if (vm.settings.colorStyle != ColorStyle.WEATHER) return bg
-    val c = vm.place?.let { vm.store.forecasts[it.id] }?.current ?: return bg
+    val c = vm.place?.let { vm.homeForecast(it.id) }?.current ?: return bg
     return lerp(bg, Color(skyColor(c.code, c.isDay)), skyTop(LocalUi.current.isDark))
+}
+
+/**
+ * [id]'s forecast as the home page shows it: the store's, or in a debug install with Settings › Developer › Preview
+ * Weather, that with its weather now dressed as the preview (remembered: the same forecast until either changes).
+ */
+@Composable
+private fun WeatherViewModel.homeForecast(id: String): Forecast? {
+    val f = store.forecasts[id]
+    val preview = settings.previewWeather
+    if (!com.jlees.miweather.BuildConfig.DEBUG || preview.isEmpty()) return f
+    return remember(f, preview) { f?.previewed(preview) }
 }
 
 /**
@@ -95,7 +113,7 @@ fun HomeScreen(vm: WeatherViewModel, statusDp: Float, navDp: Float, imeDp: () ->
     }
     // Color Style › Weather: the sky down the page, crossfading between places as the pager moves (none with mi.'s colours)
     val weather = vm.settings.colorStyle == ColorStyle.WEATHER
-    val showing = places.getOrNull(pager.currentPage)?.let { vm.store.forecasts[it.id] }?.current
+    val showing = places.getOrNull(pager.currentPage)?.let { vm.homeForecast(it.id) }?.current
     val sky by androidx.compose.animation.animateColorAsState(
         if (showing == null || !weather) bg else Color(skyColor(showing.code, showing.isDay)), Motion.enter(400), label = "sky",
     )
@@ -104,16 +122,7 @@ fun HomeScreen(vm: WeatherViewModel, statusDp: Float, navDp: Float, imeDp: () ->
     val pageUi = remember(ui, sky, weather) { if (weather) ui.copy(cs = skyScheme(ui.cs, sky, ui.isDark)) else ui }
 
     Box(Modifier.fillMaxSize().background(bg)) {
-        if (weather) Box(Modifier.fillMaxSize().drawBehind {
-            drawRect(Brush.verticalGradient(0f to lerp(bg, sky, top), 0.45f to lerp(bg, sky, top * 0.55f), 1f to lerp(bg, sky, top / 3)))
-        })
-        // the weather now drawn alive over the sky (Look & Feel › Living Sky): the place showing's
-        if (weather && vm.settings.livingSky && !vm.searchOpenedOnHome) showing?.let { cur ->
-            // (where the sun is through its day, for the sky to put it: null at night)
-            val f = places.getOrNull(pager.currentPage)?.let { vm.store.forecasts[it.id] }
-            val sun = f?.let { val d = it.days.getOrNull(todayIndex(it, cur.time)); d?.let { day -> sunProgress(cur.time, day.sunrise, day.sunset) } }
-            LivingSky(cur, { vm.headerShown }, Modifier.fillMaxSize(), sun = sun)
-        }
+        if (weather) HomeSky(vm, places.getOrNull(pager.currentPage)?.let { vm.homeForecast(it.id) }, sky, bg, top)
         // on tablets, foldables and sideways, the page keeps a comfortable width, centred (the sky still spans the screen)
         // (under the ⋮ panel, hidden from TalkBack: its swipes walked into the page behind)
         CompositionLocalProvider(LocalUi provides pageUi) { Box(Modifier.fillMaxSize().then(if (vm.homeMenu) Modifier.clearAndSetSemantics {} else Modifier), contentAlignment = Alignment.TopCenter) { Box(Modifier.widthIn(max = COMFORTABLE_WIDTH.dp).fillMaxSize()) { when {
@@ -129,7 +138,29 @@ fun HomeScreen(vm: WeatherViewModel, statusDp: Float, navDp: Float, imeDp: () ->
                 if (places.size > 1) PageDots(pager, places.size, dotsAt)
             }
         } } } }
+        // the page fading out under the main bar, so the hours and the cards don't run behind the edge buttons (the colour
+        // at the page's foot: the sky's, with Color Style › Weather, else the page's own)
+        val foot = lerp(bg, sky, if (weather) top / 3 else 0f)
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height((navDp + 112).dp)
+            .background(Brush.verticalGradient(0f to foot.copy(alpha = 0f), 0.5f to foot.copy(alpha = 0.85f), 1f to foot)))
         HomePill(vm, navDp, imeDp, dragSheet, releaseSheet)
+    }
+}
+
+/**
+ * The sky behind the page (Color Style › Weather): its colour down the page, and the weather drawn alive over it
+ * (Look & Feel › Living Sky), for [f], the place showing's.
+ */
+@Composable
+private fun HomeSky(vm: WeatherViewModel, f: Forecast?, sky: Color, bg: Color, top: Float) {
+    Box(Modifier.fillMaxSize().drawBehind {
+        drawRect(Brush.verticalGradient(0f to lerp(bg, sky, top), 0.45f to lerp(bg, sky, top * 0.55f), 1f to lerp(bg, sky, top / 3)))
+    })
+    val cur = f?.current
+    if (vm.settings.livingSky && !vm.searchOpenedOnHome && f != null && cur != null) {
+        // (where the sun is through its day, for the sky to put it: null at night)
+        val sun = f.days.getOrNull(todayIndex(f, cur.time))?.let { day -> sunProgress(cur.time, day.sunrise, day.sunset) }
+        LivingSky(cur, { vm.headerShown }, Modifier.fillMaxSize(), sun = sun)
     }
 }
 
@@ -151,7 +182,7 @@ private fun PageDots(pager: androidx.compose.foundation.pager.PagerState, count:
             val yb = dotsAt[a + 1] ?: ya
             val r = 3.dp.toPx(); val gap = 12.dp.toPx(); val x0 = 24.dp.toPx() + r
             val y = ya + (yb - ya) * t - top + r
-            for (i in 0 until count) drawCircle(ui.cs.onSurface.copy(alpha = 0.25f), r, Offset(x0 + i * gap, y))
+            for (i in 0 until count) drawCircle(ui.cs.onSurface.copy(alpha = 0.45f), r, Offset(x0 + i * gap, y)) // (0.25 was too faint to see on the sky)
             // the page showing's dot: along with the finger, a little longer mid-way
             val stretch = gap * 0.5f * kotlin.math.sin(Math.PI * t).toFloat()
             val cx = x0 + at * gap
@@ -170,15 +201,15 @@ private fun Welcome(vm: WeatherViewModel, statusDp: Float) {
         // adaptive-icon margin is part of its 200dp, so the cloud is about 80dp wide
         androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(com.jlees.miweather.R.drawable.ic_launcher_monochrome), null,
             Modifier.size(200.dp), tint = ui.cs.onSurface.copy(alpha = 0.9f))
-        Txt("No Places Yet", 22f, ui.cs.onSurface, ui.extrabold)
+        Txt(str(R.string.no_places_yet), 22f, ui.cs.onSurface, ui.extrabold)
         androidx.compose.material3.Button(onClick = askLocation, Modifier.padding(top = 24.dp).height(52.dp).fillMaxWidth().widthIn(max = 360.dp)) {
             if (vm.locating) androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), color = ui.cs.onPrimary, strokeWidth = 2.dp)
             else Sym("my_location", 20f, ui.cs.onPrimary)
-            Txt("Use My Location", 16f, ui.cs.onPrimary, ui.bold, Modifier.padding(start = 8.dp))
+            Txt(str(R.string.use_my_location), 16f, ui.cs.onPrimary, ui.bold, Modifier.padding(start = 8.dp))
         }
         FilledTonalButton(onClick = { vm.open(Page.AddPlace, up = true) }, Modifier.padding(top = 12.dp).height(48.dp).fillMaxWidth().widthIn(max = 360.dp)) {
             Sym("search", 20f, ui.cs.onSecondaryContainer)
-            Txt("Search for a Place", 15f, ui.cs.onSecondaryContainer, ui.bold, Modifier.padding(start = 8.dp))
+            Txt(str(R.string.search_for_a_place), 15f, ui.cs.onSecondaryContainer, ui.bold, Modifier.padding(start = 8.dp))
         }
     }
 }
@@ -186,7 +217,7 @@ private fun Welcome(vm: WeatherViewModel, statusDp: Float) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PlacePage(vm: WeatherViewModel, p: Place, statusDp: Float, navDp: Float, count: Int, dotsAt: (Float) -> Unit) {
-    val f = vm.store.forecasts[p.id]
+    val f = vm.homeForecast(p.id)
     val u = vm.units
     val h24 = android.text.format.DateFormat.is24HourFormat(LocalContext.current)
     // "Updated 5 min ago" and the hours move on by themselves while the app is in front; ticking here redraws only this page
@@ -202,7 +233,6 @@ private fun PlacePage(vm: WeatherViewModel, p: Place, statusDp: Float, navDp: Fl
     val collapse = androidx.compose.runtime.saveable.rememberSaveable(saver = Collapse.Saver) { Collapse() }
     val content: @Composable () -> Unit = {
         Column(Modifier.fillMaxSize().nestedScroll(remember(collapse) { collapse.connection() })) {
-        HeroHeader(vm, p, f, now, count, collapse, dotsAt)
         // (the parts just below the screen made ahead, while nothing's moving: the 16 days and the cards are an item each,
         // the cards a heavy one, and the fold above resizes the list rather than scrolling it, so without this they were
         // only begun on the first scroll after the fold, making it stutter: the user's report, 2026-12-05)
@@ -210,6 +240,18 @@ private fun PlacePage(vm: WeatherViewModel, p: Place, statusDp: Float, navDp: Fl
         val listState = androidx.compose.foundation.lazy.rememberLazyListState(
             cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(ahead = 1200.dp, behind = 300.dp),
         )
+        // the play area (plans/fidget-home.md): the header grows so the Next 24 Hours end just above the Pill on the first
+        // screen. What's under it to keep there: the list down to the hours' end, as it's laid out at its top (kept while
+        // it's scrolled), and the Pill's room; nothing to keep when the hours aren't on the first screen anyway (0)
+        val hoursEnd = remember { mutableIntStateOf(0) }
+        LaunchedEffect(listState) {
+            snapshotFlow {
+                if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) -1
+                else listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "hours" }?.let { it.offset + it.size } ?: 0
+            }.collect { if (it >= 0) hoursEnd.intValue = it }
+        }
+        val pill = with(androidx.compose.ui.platform.LocalDensity.current) { (SheetPillSpace + navDp.dp).roundToPx() }
+        HeroHeader(vm, p, f, now, count, collapse, below = { hoursEnd.intValue.let { if (it > 0) it + pill else 0 } }, dotsAt = dotsAt)
         // at the top when new data comes (an alert, the rain, the summary: items above the rest), still at the top, so they
         // show: the list kept its first item in place, and an alert banner arriving above it stayed out of sight until
         // the app was opened again (found 2026-12-06)
@@ -273,8 +315,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.forecast(vm: WeatherV
     item(key = "credit") {
         val ui = LocalUi.current
         Txt(
-            forecastCredit(f) + (if (p.usAlerts) " · Alerts from the National Weather Service" else ""),
-            12f, ui.cs.onSurfaceVariant.copy(alpha = 0.7f), ui.regular, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+            forecastCredit(f) + (if (p.usAlerts) str(R.string.alerts_from_the_national_weather_service) else ""),
+            12f, ui.cs.onSurfaceVariant, ui.regular, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), // (full strength: at 70% it fell under 4.5:1)
             align = androidx.compose.ui.text.style.TextAlign.Center,
         )
         // how much of each of the forecast's services' limits is in use (Settings › Usage), tapped: what it is
@@ -298,7 +340,7 @@ private fun AlertBanner(alerts: List<WeatherAlert>, onClick: () -> Unit) {
         Sym("warning", 22f, ui.cs.onErrorContainer, Modifier.padding(end = 12.dp))
         Column(Modifier.weight(1f)) {
             Txt(alerts[0].event, 15f, ui.cs.onErrorContainer, ui.bold, maxLines = 1)
-            if (alerts.size > 1) Txt("and ${alerts.size - 1} more", 13f, ui.cs.onErrorContainer, ui.regular, maxLines = 1)
+            if (alerts.size > 1) Txt(plural(R.plurals.and_more, alerts.size - 1), 13f, ui.cs.onErrorContainer, ui.regular, maxLines = 1)
         }
         Sym("chevron_right", 22f, ui.cs.onErrorContainer)
     }
@@ -312,8 +354,9 @@ private fun AlertBanner(alerts: List<WeatherAlert>, onClick: () -> Unit) {
 @Composable
 private fun Summary(text: String, modifier: Modifier) {
     val ui = LocalUi.current
-    Row(modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp)) {
-        Sym("auto_awesome", 16f, ui.cs.primary, Modifier.padding(top = 2.dp, end = 8.dp))
+    // (read as one, the symbol saying where it was written: nothing is sent for it)
+    Row(modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 12.dp).semantics(mergeDescendants = true) {}) {
+        Sym("auto_awesome", 16f, ui.cs.primary, Modifier.padding(top = 2.dp, end = 8.dp), label = str(R.string.summary_written_on_your_phone))
         Txt(text, 15f, ui.cs.onSurface, ui.regular, lineHeight = 22f)
     }
 }
@@ -324,27 +367,42 @@ private fun Hours(vm: WeatherViewModel, p: Place, f: Forecast, u: Units, now: Lo
     val ui = LocalUi.current
     val hours = upcoming(f, now).take(25)
     Column(Modifier.padding(top = 12.dp)) {
-        SectionTitle("Next 24 Hours", "Hour by Hour") { vm.open(Page.Hourly(p.id)) }
-        if (vm.settings.hourStyle == HourStyle.GRAPH) HourGraph(f, hours, u, h24) { vm.open(Page.Hourly(p.id)) }
-        else LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(hours, key = { it.time }) { h ->
-                val first = h === hours.first()
-                Column(
-                    Modifier.clip(RoundedCornerShape(ui.radius.coerceAtMost(20).dp)).background(if (first) ui.cs.primaryContainer else ui.cs.surfaceContainerHighest)
-                        .touchable { vm.open(Page.Hourly(p.id)) }.width(64.dp).padding(vertical = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    val fg = if (first) ui.cs.onPrimaryContainer else ui.cs.onSurface
-                    Txt(if (first) "Now" else hourLabel(h.time, f.zone, h24), 12f, if (first) fg else ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
-                    Sym(condition(h.code).symbol(h.isDay), 26f, fg, Modifier.padding(vertical = 8.dp), label = condition(h.code).label)
-                    Txt(u.t(if (first) f.current.temp else h.temp), 16f, fg, ui.bold, maxLines = 1)
-                    Txt(if (h.pop >= 10) "${h.pop}%" else " ", 11f, ui.cs.tertiary.takeIf { !first } ?: fg, ui.bold, Modifier.padding(top = 2.dp), maxLines = 1)
+        SectionTitle(str(R.string.next_24_hours), str(R.string.hour_by_hour)) { vm.open(Page.Hourly(p.id)) }
+        // (a tap opens Hour by Hour at the hour tapped)
+        if (vm.settings.hourStyle == HourStyle.GRAPH) HourGraph(f, hours, u, h24) { at -> vm.open(Page.Hourly(p.id, at = at)) }
+        else {
+            val times = hours.mapIndexed { i, h -> if (i == 0) str(R.string.now) else hourLabel(h.time, f.zone, h24) }
+            // (every tile as wide as the widest time or temperature, at least 64 dp: a fixed width cut "12 PM" short at large text)
+            val tileW = maxOf(textWidth(times, 12f, ui.semibold), textWidth(hours.map { u.t(it.temp) } + u.t(f.current.temp), 16f, ui.bold)) + 16.dp
+            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(hours, key = { it.time }) { h ->
+                    val first = h === hours.first()
+                    val on = first
+                    val time = if (first) str(R.string.now) else hourLabel(h.time, f.zone, h24)
+                    val temp = u.t(if (first) f.current.temp else h.temp)
+                    Column(
+                        Modifier.clip(RoundedCornerShape(ui.radius.coerceAtMost(20).dp)).background(if (on) ui.cs.primaryContainer else ui.cs.surfaceContainerHighest)
+                            .touchable { vm.open(Page.Hourly(p.id, at = h.time)) }
+                            // (TalkBack: one line an hour, as the graph says it, not bare numbers)
+                            .clearAndSetSemantics {
+                                contentDescription = hourSaid(time, temp, condition(h.code).label, h.pop)
+                                onClick { vm.open(Page.Hourly(p.id, at = h.time)); true }
+                            }
+                            .widthIn(min = maxOf(64.dp, tileW)).padding(vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        val fg = if (on) ui.cs.onPrimaryContainer else ui.cs.onSurface
+                        Txt(time, 12f, if (on) fg else ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
+                        Sym(condition(h.code).symbol(h.isDay), 26f, fg, Modifier.padding(vertical = 8.dp), label = condition(h.code).label)
+                        Txt(temp, 16f, fg, ui.bold, maxLines = 1)
+                        Txt(if (h.pop >= 10) "${h.pop}%" else " ", 11f, ui.cs.tertiary.takeIf { !on } ?: fg, ui.bold, Modifier.padding(top = 2.dp), maxLines = 1)
+                    }
                 }
             }
         }
         // sunrise or sunset in the next 24 hours, said under the strip
-        val events = f.days.flatMap { listOf("Sunrise" to it.sunrise, "Sunset" to it.sunset) }.filter { it.second in now..(now + 86_400) }.sortedBy { it.second }.take(2)
-        if (events.isNotEmpty()) Txt(events.joinToString(" · ") { "${it.first} ${clock(it.second, f.zone, h24)}" }, 12f, ui.cs.onSurfaceVariant, ui.semibold,
+        val events = f.days.flatMap { listOf(R.string.sunrise_at_x to it.sunrise, R.string.sunset_at_x to it.sunset) }.filter { it.second in now..(now + 86_400) }.sortedBy { it.second }.take(2)
+        if (events.isNotEmpty()) Txt(events.joinToString(" · ") { str(it.first, clock(it.second, f.zone, h24)) }, 12f, ui.cs.onSurfaceVariant, ui.semibold,
             Modifier.padding(start = 24.dp, top = 8.dp))
     }
 }
@@ -361,22 +419,35 @@ private fun Days(vm: WeatherViewModel, p: Place, f: Forecast, u: Units, ti: Int,
     val days = if (open) all else all.take(WEEK)
     val min = days.minOf { it.lo }; val max = days.maxOf { it.hi }
     val today = java.time.LocalDate.parse(f.days[ti].date)
+    // (each column as wide as the widest it holds, of all the days, so opening the rest moves nothing: widths guessed
+    // from the text size fell behind it, "Tomorr…" at 130% on Android 8)
+    val dayW = textWidth(all.map { dayLabel(java.time.LocalDate.parse(it.date), today) }, 15f, ui.bold, atLeast = spWidth(92) - 8.dp) + 8.dp
+    val popW = textWidth(all.filter { it.pop >= 10 }.map { "${it.pop}%" }, 12f, ui.bold, atLeast = spWidth(44) - 6.dp) + 6.dp
+    val tempW = textWidth(all.flatMap { listOf(u.t(it.lo), u.t(it.hi)) }, 15f, ui.bold, atLeast = spWidth(40))
     Column(Modifier.padding(top = 16.dp)) {
-        SectionTitle("${days.size}-Day Forecast", null) {}
+        SectionTitle(str(R.string.x_day_forecast, days.size), null) {}
         Column(Modifier.padding(horizontal = listSides()).animateContentSize(Motion.spatial()), verticalArrangement = Arrangement.spacedBy(listGap().dp)) {
             days.forEach { d ->
                 val date = java.time.LocalDate.parse(d.date)
+                val openDay = { vm.open(Page.DayPage(p.id, d.date)) }
                 Row(
-                    Modifier.fillMaxWidth().listRow().touchable { vm.open(Page.DayPage(p.id, d.date)) }.heightIn(min = rowHeight(ui.padding, ui.fontScale).dp).padding(horizontal = 15.dp),
+                    Modifier.fillMaxWidth().listRow().touchable(onClick = openDay)
+                        // (TalkBack: the day in one sentence, not its numbers bare)
+                        .clearAndSetSemantics {
+                            // (a whole sentence each way, with the rain or without: never pieced together)
+                            contentDescription = if (d.pop >= 10) str(R.string.day_x_x_low_x_high_x_rain_x, dayLabel(date, today), condition(d.code).label, u.t(d.lo), u.t(d.hi), d.pop)
+                                else str(R.string.day_x_x_low_x_high_x, dayLabel(date, today), condition(d.code).label, u.t(d.lo), u.t(d.hi))
+                            onClick { openDay(); true }
+                        }
+                        .heightIn(min = rowHeight(ui.padding, ui.fontScale).dp).padding(horizontal = 15.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // (as wide as the text size makes them: "Tomorrow" and "-12°" were cut short at larger text)
-                    Txt(dayLabel(date, today), 15f, ui.cs.onSurface, ui.bold, Modifier.width(spWidth(92)), maxLines = 1)
+                    Txt(dayLabel(date, today), 15f, ui.cs.onSurface, ui.bold, Modifier.width(dayW), maxLines = 1)
                     Sym(condition(d.code).day, 24f, ui.cs.onSurface, label = condition(d.code).label)
-                    Txt(if (d.pop >= 10) "${d.pop}%" else "", 12f, ui.cs.tertiary, ui.bold, Modifier.width(spWidth(44)).padding(start = 6.dp), maxLines = 1)
-                    Txt(u.t(d.lo), 15f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(spWidth(40)), align = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
+                    Txt(if (d.pop >= 10) "${d.pop}%" else "", 12f, ui.cs.tertiary, ui.bold, Modifier.width(popW).padding(start = 6.dp), maxLines = 1)
+                    Txt(u.t(d.lo), 15f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(tempW), align = androidx.compose.ui.text.style.TextAlign.End, maxLines = 1)
                     RangeBar(d.lo, d.hi, min, max, Modifier.weight(1f).padding(horizontal = 10.dp), now = if (date == today) f.current.temp else null)
-                    Txt(u.t(d.hi), 15f, ui.cs.onSurface, ui.bold, Modifier.width(spWidth(40)), maxLines = 1)
+                    Txt(u.t(d.hi), 15f, ui.cs.onSurface, ui.bold, Modifier.width(tempW), maxLines = 1)
                 }
             }
             // the rest of the days, opened under the week (and closed again)
@@ -385,7 +456,7 @@ private fun Days(vm: WeatherViewModel, p: Place, f: Forecast, u: Units, ti: Int,
                     Modifier.fillMaxWidth().clip(CircleShape).touchable { open = !open }.heightIn(min = 48.dp).padding(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Txt(if (open) "Show Fewer" else "Show All ${all.size} Days", 14f, ui.cs.primary, ui.semibold, maxLines = 1)
+                    Txt(if (open) str(R.string.show_fewer) else str(R.string.show_all_x_days, all.size), 14f, ui.cs.primary, ui.semibold, maxLines = 1)
                     Box(Modifier.padding(start = 4.dp)) { Chevron(open, 20f, ui.cs.primary) } // (the kit's: mi-brand's 200 ms turn)
                 }
             }
@@ -396,12 +467,12 @@ private fun Days(vm: WeatherViewModel, p: Place, f: Forecast, u: Units, ti: Int,
 /** How many days the home page shows before the rest are opened. */
 private const val WEEK = 7
 
-/** A heading over a part of the page, with an optional link at its end ("Hour by Hour ›"). */
+/** A heading over a part of the page (TalkBack's headings too), with an optional link at its end ("Hour by Hour ›"). */
 @Composable
-private fun SectionTitle(title: String, link: String?, onLink: () -> Unit) {
+internal fun SectionTitle(title: String, link: String?, onLink: () -> Unit) {
     val ui = LocalUi.current
     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Txt(title, 15f, ui.cs.primary, ui.bold, Modifier.weight(1f), maxLines = 1)
+        Txt(title, 15f, ui.cs.primary, ui.bold, Modifier.weight(1f).semantics { heading() }, maxLines = 1)
         if (link != null) Row(Modifier.heightIn(min = 48.dp).clip(CircleShape).touchable(onClick = onLink).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(link, 13f, ui.cs.onSurfaceVariant, ui.semibold)
             Sym("chevron_right", 18f, ui.cs.onSurfaceVariant)
@@ -415,7 +486,7 @@ private fun SearchResults(vm: WeatherViewModel, statusDp: Float, navDp: Float) {
     val ui = LocalUi.current
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = statusDp.dp + 16.dp, bottom = (navDp + 120).dp, start = listSides(), end = listSides()),
         verticalArrangement = Arrangement.spacedBy(listGap().dp)) {
-        item(key = "title") { Txt("Search Places", 30f, ui.cs.onSurface, ui.extrabold, Modifier.listInset().padding(start = 4.dp, bottom = 8.dp)) }
+        item(key = "title") { Txt(str(R.string.search_places_2), 30f, ui.cs.onSurface, ui.extrabold, Modifier.listInset().padding(start = 4.dp, bottom = 8.dp)) }
         // (the same list as the pages' search, pages/PagesView.kt)
         searchResults(vm, onOpen = { p -> vm.searchOpenedOnHome = false; vm.search(""); vm.open(p.id) }, onAdd = { p -> vm.searchOpenedOnHome = false; vm.add(p) })
     }
@@ -438,8 +509,8 @@ fun PlaceRow(vm: WeatherViewModel, p: Place, adding: Boolean = false, modifier: 
                     if (p.here && !adding) Sym("near_me", 14f, ui.cs.primary, Modifier.padding(end = 4.dp))
                     Txt(p.name, 16f, ui.cs.onSurface, ui.bold, maxLines = 1)
                 }
-                val details = f?.let { listOf(condition(it.current.code).label, f.days.getOrNull(todayIndex(it, System.currentTimeMillis() / 1000))?.let { d -> "H ${u.t(d.hi)} L ${u.t(d.lo)}" }) }.orEmpty().filterNotNull()
-                Txt((details + p.detail).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { if (p.here) "My Location" else "" }, 12f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 1)
+                val details = f?.let { listOf(condition(it.current.code).label, f.days.getOrNull(todayIndex(it, System.currentTimeMillis() / 1000))?.let { d -> str(R.string.h_x_l_x, u.t(d.hi), u.t(d.lo)) }) }.orEmpty().filterNotNull()
+                Txt((details + p.detail).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { if (p.here) str(R.string.my_location) else "" }, 12f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 1)
             }
         }
         if (f != null) Txt(u.t(f.current.temp), 16f, ui.cs.onSurface, ui.extrabold, Modifier.padding(start = 8.dp))

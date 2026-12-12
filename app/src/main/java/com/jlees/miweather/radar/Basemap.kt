@@ -7,6 +7,10 @@
 // keep the two in step); each island or continent its own shape, so only those on screen are drawn.
 package com.jlees.miweather.radar
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import android.content.Context
 import android.graphics.Paint
 import android.graphics.Path
@@ -16,6 +20,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.nio.ByteBuffer
@@ -79,8 +84,12 @@ object Basemaps {
      * Downloads the detailed map, checks it's the one packed, and keeps it. Throws when it can't be had
      * or isn't right. Off the main thread.
      */
-    fun download(ctx: Context) {
-        val bytes = com.jlees.miweather.weather.Http.bytes(FINE_URL, "application/octet-stream")
+    fun download(ctx: Context, wanted: () -> Boolean = { true }) {
+        // (Http's own guards: never from debug installs on samples or unit tests, not while the host is turning the app
+        // away, counted; never more than the map is, with room; Cancel ([wanted]) stops it between pieces)
+        val bytes = com.jlees.miweather.weather.Http.bytes(FINE_URL, "application/octet-stream", limit = (FINE_MB + 2) shl 20, wanted = wanted)
+        // (cancelled while it came: dropped, nothing kept)
+        if (!wanted()) throw java.util.concurrent.CancellationException("map download cancelled")
         val sum = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
         if (sum != FINE_SHA256) throw java.io.IOException("not the offline map")
         // (the hash proves it's the file packed: it's read once, when it's wanted, not here as well)
@@ -98,26 +107,44 @@ object Basemaps {
     /** The last download or removal failed. */
     var changeFailed by androidx.compose.runtime.mutableStateOf(false)
         private set
+    /** Cancel tapped: the download is stopping (within a piece); the row waits for it, so a new one never runs beside it. */
+    var cancelling by androidx.compose.runtime.mutableStateOf(false)
+        private set
     private val work = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+    private var job: kotlinx.coroutines.Job? = null
 
     /** Downloads the detailed map, or removes it when it's here, on the app's own thread; a notice when it's done. Main thread. */
     fun change(ctx: Context) {
         if (changing) return
         changing = true; changeFailed = false
         val app = ctx.applicationContext
-        work.launch {
+        // (ATOMIC: the body always runs, so a Cancel that comes before it starts still ends here and frees the row)
+        job = work.launch(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
             val removing = fineFile(app).exists()
-            val ok = runCatching { if (removing) remove(app) else download(app) }.isSuccess
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                changing = false; changeFailed = !ok
+            val ok = runCatching { if (removing) remove(app) else download(app) { isActive } }.isSuccess
+            val cancelled = !isActive
+            // (cancelled, or failed, a write cut short by a full phone among them: what was read is dropped and any part
+            // written deleted, nothing left behind that nothing else clears; cancelled, no notice: Cancel was the person's)
+            if (cancelled || !ok) File(fineFile(app).path + ".part").delete()
+            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable + kotlinx.coroutines.Dispatchers.Main) {
+                changing = false; cancelling = false; job = null
+                if (cancelled) return@withContext
+                changeFailed = !ok
                 com.jlees.miweather.ui.common.Notices.show(when {
-                    ok && removing -> "Detailed map removed"
-                    ok -> "Detailed map downloaded"
-                    removing -> "Couldn't remove the detailed map"
-                    else -> "Couldn't download the detailed map"
+                    ok && removing -> str(R.string.detailed_map_removed)
+                    ok -> str(R.string.detailed_map_downloaded)
+                    removing -> str(R.string.couldn_t_remove_the_detailed_map)
+                    else -> str(R.string.couldn_t_download_the_detailed_map)
                 })
             }
         }
+    }
+
+    /** Settings › Radar › Map's Cancel: the download stops at its next piece, keeping nothing. Main thread. */
+    fun cancel() {
+        if (job?.isActive != true) return
+        cancelling = true
+        job?.cancel()
     }
 
     /** The detailed map gone (back to the one that comes with the app); throws when it couldn't be deleted. */

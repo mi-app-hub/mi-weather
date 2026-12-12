@@ -9,6 +9,8 @@
 // on, everything is drawn still at its value.
 package com.jlees.miweather.home
 
+import com.jlees.miweather.R
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.TargetBasedAnimation
@@ -93,14 +95,21 @@ fun Cards(vm: WeatherViewModel, p: Place, f: Forecast, u: Units, now: Long, h24:
     val shown = shownCards(order, cards.keys, vm.settings.hiddenCards)
     val drag = remember { CardDrag() }
     val slides = remember { Slides() }
+    // (with Android's "Remove animations" on, a card jumps to its new slot: the slides run their own clock, which the setting doesn't reach)
+    slides.still = animationsOff()
     fun keep() { if (order != orderCards(saved)) vm.updateSettings { copy(cardOrder = order) } }
     fun step(k: String, by: Int) { shown.getOrNull(shown.indexOf(k) + by)?.let { order = moveCard(order, k, it); keep() } }
     // the slides' clock: ticks only while a card is sliding (the grid places each one from it, every frame)
     LaunchedEffect(slides.running) { while (slides.running) { withFrameNanos { slides.clock = it }; if (slides.map.isEmpty()) slides.running = false } }
-    CardGrid(shown, shown.map { it in FULL_CARDS }, drag, slides, Modifier.padding(top = 20.dp, start = 20.dp, end = 20.dp)) {
-        shown.forEach { k -> key(k) {
-            cards.getValue(k)(Modifier.reorderable(k, drag, slides, onMove = { to -> order = moveCard(order, k, to) }, onDrop = ::keep, onStep = { step(k, it) }))
-        } }
+    if (shown.isEmpty()) return
+    // (a heading over them, so TalkBack's headings reach the cards as they reach the hours and the days)
+    Column(Modifier.padding(top = 16.dp)) {
+        SectionTitle(str(R.string.details_heading), null) {}
+        CardGrid(shown, shown.map { it in FULL_CARDS }, drag, slides, Modifier.padding(start = 20.dp, end = 20.dp)) {
+            shown.forEach { k -> key(k) {
+                cards.getValue(k)(Modifier.reorderable(k, drag, slides, onMove = { to -> order = moveCard(order, k, to) }, onDrop = ::keep, onStep = { step(k, it) }))
+            } }
+        }
     }
 }
 
@@ -132,6 +141,8 @@ private class Slides {
     val slot = HashMap<String, IntOffset>()
     var clock by mutableLongStateOf(0L)
     var running by mutableStateOf(false)
+    /** Remove animations is on: nothing slides. */
+    var still = false
     private val curve = TargetBasedAnimation(Motion.spatial<Float>(), Float.VectorConverter, 1f, 0f)
     /** How far [k] still is from its slot at frame time [now]. */
     fun offset(k: String, now: Long): Offset {
@@ -140,7 +151,7 @@ private class Slides {
         if (curve.isFinishedFromNanos(t)) { map.remove(k); return Offset.Zero }
         return s.from * curve.getValueFromNanos(t)
     }
-    fun start(k: String, from: Offset) { map[k] = Slide(from, System.nanoTime()); running = true }
+    fun start(k: String, from: Offset) { if (still) return; map[k] = Slide(from, System.nanoTime()); running = true }
 }
 
 /**
@@ -205,7 +216,7 @@ private fun Modifier.reorderable(k: String, d: CardDrag, slides: Slides, onMove:
             }
         }
         .semantics {
-            customActions = listOf(CustomAccessibilityAction("Move earlier") { onStep(-1); true }, CustomAccessibilityAction("Move later") { onStep(1); true })
+            customActions = listOf(CustomAccessibilityAction(str(R.string.move_earlier)) { onStep(-1); true }, CustomAccessibilityAction(str(R.string.move_later)) { onStep(1); true })
         }
 }
 
@@ -269,7 +280,7 @@ private fun CardGrid(keys: List<String>, full: List<Boolean>, d: CardDrag, slide
  * number and line; the drawing is silent), and tells its content how far to sweep and whether it's on screen.
  */
 @Composable
-internal fun GlanceCard(icon: String, title: String, modifier: Modifier, onClick: () -> Unit, content: @Composable ColumnScope.(Glance) -> Unit) {
+internal fun GlanceCard(icon: String, title: String, modifier: Modifier, onClick: () -> Unit, minHeight: androidx.compose.ui.unit.Dp = 132.dp, content: @Composable ColumnScope.(Glance) -> Unit) {
     val ui = LocalUi.current
     val press = remember { MutableInteractionSource() }
     val still = animationsOff()
@@ -288,7 +299,7 @@ internal fun GlanceCard(icon: String, title: String, modifier: Modifier, onClick
                 if (v != inView) inView = v
                 if (v && !seen) seen = true
             }
-            .heightIn(min = 132.dp).padding(16.dp),
+            .heightIn(min = minHeight).padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Sym(icon, 18f, ui.cs.primary, Modifier.padding(end = 8.dp))
@@ -298,5 +309,8 @@ internal fun GlanceCard(icon: String, title: String, modifier: Modifier, onClick
     }
 }
 
-@Composable internal fun Value(text: String, modifier: Modifier = Modifier) = Txt(text, 26f, LocalUi.current.cs.onSurface, LocalUi.current.extrabold, modifier.padding(top = 6.dp), maxLines = 1)
+// (shrinking to fit before it ends in "…": "8 Very Hi…" and "29.92 in…" on half-width cards at large text)
+@Composable internal fun Value(text: String, modifier: Modifier = Modifier) = Txt(text, 26f, LocalUi.current.cs.onSurface, LocalUi.current.extrabold, modifier.padding(top = 6.dp), maxLines = 1, minSize = VALUE_MIN)
+/** The smallest a card's number shrinks to. */
+internal const val VALUE_MIN = 18f
 @Composable internal fun Note(text: String, modifier: Modifier = Modifier) = Txt(text, 13f, LocalUi.current.cs.onSurfaceVariant, LocalUi.current.regular, modifier.padding(top = 4.dp), maxLines = 3, lineHeight = 18f)

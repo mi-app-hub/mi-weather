@@ -3,6 +3,10 @@
 // (AppIconDark, AppIconLight, both opening LaunchActivity), and the one picked is the one turned on.
 package com.jlees.miweather
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
@@ -80,7 +84,7 @@ fun Context.addPlaceShortcut() {
     val on = shownEntry(this)
     if (sm.dynamicShortcuts.any { it.id == "add_place" && it.activity == on }) return
     sm.dynamicShortcuts = listOf(
-        ShortcutInfo.Builder(this, "add_place").setShortLabel("Add Place").setActivity(on)
+        ShortcutInfo.Builder(this, "add_place").setShortLabel(str(R.string.add_place)).setActivity(on)
             .setIcon(Icon.createWithResource(this, R.drawable.shortcut_add))
             .setIntent(Intent(MainActivity.ADD_PLACE, null, this, MainActivity::class.java)).build(),
     )

@@ -78,19 +78,26 @@ private fun connectedShapes(i: Int, last: Int) = when (i) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ConnectedChoice(options: List<Pair<String, String>>, value: String, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
-        options.forEachIndexed { i, (v, label) ->
-            ToggleButton(
-                checked = v == value,
-                onCheckedChange = { onPick(v) },
-                modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
-                shapes = connectedShapes(i, options.lastIndex),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-            ) {
-                // a long choice pans where that's on, else ends in "…"
-                val pan = panning()
-                Text(label, if (pan) Modifier.panIfLong() else Modifier, maxLines = 1, softWrap = !pan,
-                    overflow = if (pan) androidx.compose.ui.text.style.TextOverflow.Clip else androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+    // more than four (Wind's Auto and five units) go in two rows, so each name fits at large text (they were cut to "Au…")
+    val rows = if (options.size > 4) options.chunked((options.size + 1) / 2) else listOf(options)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        rows.forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
+                row.forEachIndexed { i, (v, label) ->
+                    ToggleButton(
+                        checked = v == value,
+                        onCheckedChange = { onPick(v) },
+                        modifier = Modifier.weight(1f).semantics { role = Role.RadioButton },
+                        shapes = connectedShapes(i, row.lastIndex),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                    ) {
+                        // a long choice pans where that's on, else takes a second line before it ends in "…"
+                        val pan = panning()
+                        Text(label, if (pan) Modifier.panIfLong() else Modifier, maxLines = if (pan) 1 else 2, softWrap = !pan,
+                            overflow = if (pan) androidx.compose.ui.text.style.TextOverflow.Clip else androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
         }
     }

@@ -10,6 +10,7 @@ object Feedback {
 
     fun bugReport(version: String) = issueForm("bug_report.yml", "version" to version)
     fun featureRequest(version: String) = issueForm("feature_request.yml", "version" to version)
+    fun languageRequest(version: String) = issueForm("language_request.yml", "version" to version)
 
     /** A new issue from form [template], with [fields] (form field id → value) filled in; blank ones left out. */
     fun issueForm(template: String, vararg fields: Pair<String, String?>): String =

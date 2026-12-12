@@ -11,6 +11,8 @@
 // back into it as it goes.
 package com.jlees.miweather.radar
 
+import com.jlees.miweather.R
+
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -53,10 +55,12 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
 import com.jlees.miweather.WeatherViewModel
 import com.jlees.miweather.data.RadarStyle
@@ -132,6 +136,8 @@ fun RadarPage(vm: WeatherViewModel) {
     LaunchedEffect(vm.settings.radarSource) { if (!vm.settings.radarSource.snowApart && layer == RadarLayer.SNOW) layer = RadarLayer.RAIN }
     var usTimes by remember(noaa) { mutableStateOf(if (noaa) UsRadar.known else null) }
     var failed by remember(noaa) { mutableStateOf(false) }
+    // (a refresh that failed with older radar kept: the Pill says it's offline, and it's tried again the same way)
+    var offline by remember(noaa) { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     // (asked only while the radar's in front: offline and in the background, it doesn't keep trying)
     val inFront = onScreen()
@@ -142,10 +148,13 @@ fun RadarPage(vm: WeatherViewModel) {
             if (t != null) { usTimes = t; failed = false } else if (usTimes == null) failed = true
         } else if (radar == null || System.currentTimeMillis() - radar.fetchedAt >= 10 * 60_000) {
             withContext(Dispatchers.IO) { runCatching { RainViewer.frames() } }
-                .onSuccess { vm.store.radar = it; failed = false }.onFailure { if (vm.store.radar == null) failed = true }
+                .onSuccess { vm.store.radar = it; failed = false; offline = false; RainViewerReach.failed = false }
+                .onFailure { if (vm.store.radar == null) failed = true else offline = true; RainViewerReach.failed = true }
         }
-        // couldn't (offline): the map still shows, and it's tried again now and then, quietly
-        if (failed) { delay(30_000); attempt++ }
+        // couldn't (offline), or NOAA's newest still old: the map still shows, and it's tried again now and then, quietly
+        // (UsRadar asks at most every 2 minutes)
+        val stale = noaa && usTimes?.let { staleMinutes(it.first, System.currentTimeMillis() / 1000) } != null
+        if (failed || offline || stale) { delay(30_000); attempt++ }
     }
 
     // the view: the centre in world units (0..1) and the zoom
@@ -205,6 +214,7 @@ fun RadarPage(vm: WeatherViewModel) {
     var loadingBy by remember { mutableStateOf<Any?>(null) }
     val gridLoading = loadingBy != null
     var gridFailed by remember(layer) { mutableStateOf(false) }
+    var gridAttempt by remember { mutableIntStateOf(0) } // (Try Again on the Pill: the grid asked again at once)
     // Original: the sources' own pictures
     val originals = if (layer.radar && radarStyle == RadarStyle.ORIGINAL) remember(rain, usTimes, layer) { originalFrames(rain, usTimes, layer == RadarLayer.SNOW) } else null
     // Smooth's timeline is the source's, fixed before anything's read: frames not ready yet are just not drawn
@@ -220,11 +230,11 @@ fun RadarPage(vm: WeatherViewModel) {
     val nowAt = originals?.second ?: rainLine?.second ?: smoothLine?.second ?: (rain.size - 1)
 
     // ---- time as one continuous position (0 … count-1): the rain starts at the latest radar frame, the forecast at now
-    // (a new layer starts at now: at -1 its first frame drew the oldest moment, two hours back)
-    var pos by remember(layer) { mutableFloatStateOf(if (count > 0) nowAt.coerceAtLeast(0).toFloat() else -1f) }
-    var atLatest by remember(layer) { mutableStateOf(true) }
-    // the timeline last shown, so a new one (another style, newer frames) keeps the moment, not the scrubber's place
-    val lastTimes = remember(layer) { arrayOfNulls<List<Long>>(1) }
+    // (one for the page, not one a layer: a new layer opens at the moment showing, as a new style does, not back at now)
+    var pos by remember { mutableFloatStateOf(if (count > 0) nowAt.coerceAtLeast(0).toFloat() else -1f) }
+    var atLatest by remember { mutableStateOf(true) }
+    // the timeline last shown, so a new one (another layer or style, newer frames) keeps the moment, not the scrubber's place
+    val lastTimes = remember { arrayOfNulls<List<Long>>(1) }
     LaunchedEffect(layer, times) {
         if (count == 0) return@LaunchedEffect
         val before = lastTimes[0]; lastTimes[0] = times
@@ -252,7 +262,7 @@ fun RadarPage(vm: WeatherViewModel) {
     // (NOAA GFS over the timeline's span, GfsGrids; the world's fetched once a step, so moving the map only makes a new
     // grid from what's here)
     val windSpan = rainLine?.first?.takeIf { layer.forecast && it.isNotEmpty() }?.let { it.first() to it.last() }
-    LaunchedEffect(layer, viewPx, windSpan) {
+    LaunchedEffect(layer, viewPx, windSpan, gridAttempt) {
         if (!layer.forecast || viewPx == IntSize.Zero || windSpan == null) return@LaunchedEffect
         var firstView = true
         var fresh = true // (a new span or layer: made again whatever area the last grid covered)
@@ -287,6 +297,20 @@ fun RadarPage(vm: WeatherViewModel) {
     // (the map's tap handler starts once: it reads these as they are now, not the list it began with, empty on the first
     // opening, so a warning couldn't be tapped open; found 2026-12-06)
     val warningsNow by rememberUpdatedState(warnings)
+    // (they're as of now: scrubbed more than half an hour back, hidden rather than drawn over rain they weren't about;
+    // derived, so a scrub redraws them only as it crosses that)
+    val warningsInTime by remember { derivedStateOf { momentAt(focusTimes.value, pos)?.let { System.currentTimeMillis() / 1000 - it > WARNINGS_PAST_S } != true } }
+    fun warningsShowing() = layer.radar && vm.settings.radarWarnings && warningsInTime
+    /** A warning opened: what it says (tapped, or TalkBack's action for it). */
+    fun openWarning(w: com.jlees.miweather.weather.MapWarning) {
+        vm.ask = com.jlees.miweather.Ask(w.event, listOf(w.headline, w.area, w.description, w.instruction).filter { it.isNotBlank() }.joinToString("\n\n"))
+    }
+    /** The warnings showing with an outline in view, the most serious first (for TalkBack). */
+    fun warningsInView(): List<com.jlees.miweather.weather.MapWarning> {
+        if (!warningsShowing() || viewPx == IntSize.Zero) return emptyList()
+        val v = viewArea(cx, cy, zoom, viewPx.width.toFloat(), viewPx.height.toFloat(), tileDp)
+        return warningsIn(warningsNow, System.currentTimeMillis() / 1000, v.left, v.right, v.top, v.bottom)
+    }
     LaunchedEffect(layer.radar, inFront, viewPx, vm.settings.radarWarnings) {
         if (!layer.radar || !inFront || viewPx == IntSize.Zero || !vm.settings.radarWarnings) return@LaunchedEffect
         // (asked again every 2 minutes while it stays over the US: a new tornado warning shows without panning away)
@@ -506,20 +530,35 @@ fun RadarPage(vm: WeatherViewModel) {
             }
         }
 
+    // TalkBack's description of the map: the moment showing and the warnings in view, worked out here (derived) so a pan or
+    // scrub updates it; only with touch exploration on, as a scrub step then recomposes the page
+        val talkBack = remember { (ctx.getSystemService(android.content.Context.ACCESSIBILITY_SERVICE) as? android.view.accessibility.AccessibilityManager)?.isTouchExplorationEnabled == true }
+        val spokenMoment by remember(nowAt, zone, h24) { derivedStateOf { momentLine(focusTimes.value, pos, nowAt, zone, h24) } }
+        val spokenWarnings by remember(tileDp) { derivedStateOf { warningsInView() } }
+        val moment = if (talkBack) spokenMoment else ""
+        val inView = if (talkBack) spokenWarnings else emptyList()
+
     // the map, with the gestures
         Canvas(
             Modifier.fillMaxSize().clipToBounds()
                 // a picture to TalkBack: what it shows (the time is read from the controls below)
                 .semantics {
-                    contentDescription = "${if (layer == RadarLayer.RAIN && !vm.settings.radarSource.snowApart) "Precipitation" else layer.label} map" + (place?.let { " around ${it.name}" } ?: "") + ". Pinch to zoom, drag to move."
+                    // (with the moment showing, and the warnings in view, each one an action that opens it as a tap does)
+                    contentDescription = str(R.string.x_map, if (layer == RadarLayer.RAIN && !vm.settings.radarSource.snowApart) str(R.string.precipitation) else layer.label) + (place?.let { str(R.string.around_x_2, it.name) } ?: "") + str(R.string.pinch_to_zoom_drag_to_move) +
+                        (if (moment.isNotEmpty()) str(R.string.showing_x, moment) else "") + (if (inView.isNotEmpty()) plural(R.plurals.storm_warnings_in_view, inView.size) else "")
                     // (TalkBack: the same moves as the fingers make)
                     fun move(dx: Double, dy: Double): Boolean { glide[0]?.cancel(); val world = tileDp * 2.0.pow(zoom.toDouble()); cx = (cx + dx * viewPx.width / world).mod(1.0); cy = (cy + dy * viewPx.height / world).coerceIn(0.0, 1.0); return true }
                     customActions = listOf(
-                        CustomAccessibilityAction("Zoom in") { glide[0]?.cancel(); zoom = (zoom + 1).coerceAtMost(MAX_ZOOM); true },
-                        CustomAccessibilityAction("Zoom out") { glide[0]?.cancel(); zoom = (zoom - 1).coerceAtLeast(MIN_ZOOM); true },
-                        CustomAccessibilityAction("Move north") { move(0.0, -0.4) }, CustomAccessibilityAction("Move south") { move(0.0, 0.4) },
-                        CustomAccessibilityAction("Move west") { move(-0.4, 0.0) }, CustomAccessibilityAction("Move east") { move(0.4, 0.0) },
-                    )
+                        CustomAccessibilityAction(str(R.string.zoom_in)) { glide[0]?.cancel(); zoom = (zoom + 1).coerceAtMost(MAX_ZOOM); true },
+                        CustomAccessibilityAction(str(R.string.zoom_out)) { glide[0]?.cancel(); zoom = (zoom - 1).coerceAtLeast(MIN_ZOOM); true },
+                        CustomAccessibilityAction(str(R.string.move_north)) { move(0.0, -0.4) }, CustomAccessibilityAction(str(R.string.move_south)) { move(0.0, 0.4) },
+                        CustomAccessibilityAction(str(R.string.move_west)) { move(-0.4, 0.0) }, CustomAccessibilityAction(str(R.string.move_east)) { move(0.4, 0.0) },
+                    ) + inView.map { w ->
+                        // (two of a kind told apart by where they are: the first of the places NWS lists)
+                        val name = warningTypeName(w.event)
+                        val label = if (inView.count { it.event == w.event } > 1 && w.area.isNotBlank()) str(R.string.x_comma_y, name, w.area.substringBefore(';').trim()) else name
+                        CustomAccessibilityAction(label) { openWarning(w); true }
+                    }
                 }
                 // (keyed on the tile size: a Display size change, the activity kept, left pinches and taps on the old one)
                 .pointerInput(tileDp) {
@@ -552,11 +591,9 @@ fun RadarPage(vm: WeatherViewModel) {
                         },
                         // a warning tapped: what it says
                         onTap = { o ->
-                            if (!layer.radar || !vm.settings.radarWarnings) return@detectTapGestures
+                            if (!warningsShowing()) return@detectTapGestures
                             val world = tileDp * 2.0.pow(zoom.toDouble())
-                            warningAt(warningsNow, System.currentTimeMillis() / 1000, cx + (o.x - size.width / 2) / world, cy + (o.y - size.height / 2) / world)?.let { w ->
-                                vm.ask = com.jlees.miweather.Ask(w.event, listOf(w.headline, w.area, w.description, w.instruction).filter { it.isNotBlank() }.joinToString("\n\n"))
-                            }
+                            warningAt(warningsNow, System.currentTimeMillis() / 1000, cx + (o.x - size.width / 2) / world, cy + (o.y - size.height / 2) / world)?.let(::openWarning)
                         },
                     )
                 },
@@ -607,7 +644,7 @@ fun RadarPage(vm: WeatherViewModel) {
         // the map's names on top, so they stay readable, and the place's dot
         Canvas(Modifier.fillMaxSize().clipToBounds()) {
             // NWS's warnings over the rain, under the names
-            if (layer.radar && vm.settings.radarWarnings) drawWarnings(warnings, System.currentTimeMillis() / 1000, cx, cy, zoom, tileDp)
+            if (warningsShowing()) drawWarnings(warnings, System.currentTimeMillis() / 1000, cx, cy, zoom, tileDp)
             basemap?.let { drawMapLabels(it, cx, cy, zoom, tileDp, dark, clearTop = 64.dp.toPx(), typeface = typeface, scale = ui.fontScale) }
             place?.let { p ->
                 val world = tileDp * 2.0.pow(zoom.toDouble())
@@ -618,12 +655,14 @@ fun RadarPage(vm: WeatherViewModel) {
         }
 
         // the credits, along the top of the map: out of the way of the controls and the key at the bottom
-        val credit = "Map: Natural Earth · " + when (layer) {
-            RadarLayer.RAIN, RadarLayer.SNOW -> if (noaa) "Radar: NOAA NEXRAD and HRRR (Iowa Environmental Mesonet)" else if (radarStyle == RadarStyle.ORIGINAL) "Radar: RainViewer" else "Radar: RainViewer · Forecast: Open-Meteo.com"
-            else -> "Forecast: NOAA GFS"
+        val credit = str(R.string.map_natural_earth) + when (layer) {
+            RadarLayer.RAIN, RadarLayer.SNOW -> if (noaa) str(R.string.radar_noaa_nexrad_and_hrrr_iowa) else if (radarStyle == RadarStyle.ORIGINAL) str(R.string.radar_rainviewer) else str(R.string.radar_rainviewer_forecast_open_meteo_com)
+            else -> str(R.string.forecast_noaa_gfs)
         }
-        Txt(credit, 10f, if (dark) Color.White.copy(alpha = 0.7f) else Color.Black.copy(alpha = 0.6f), ui.regular,
-            Modifier.align(Alignment.TopStart).fillMaxWidth().padding(start = 12.dp, end = 52.dp, top = 6.dp, bottom = 6.dp), maxLines = 2, scaled = false)
+        // (on a backing of its own: faint text straight on the map was hard to read over land and rain)
+        Txt(credit, 10f, ui.cs.onSurfaceVariant, ui.regular,
+            Modifier.align(Alignment.TopStart).padding(start = 8.dp, end = 52.dp, top = 6.dp)
+                .background(ui.cs.surfaceContainerHigh.copy(alpha = 0.8f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 3.dp), maxLines = 2, scaled = false)
         // how much of RainViewer's per-minute limit is in use (the radar waits rather than going over), in the corner
         // (placed by a box of its own: the ring's disc stays a true circle)
         if (vm.settings.usageRings) Box(Modifier.align(Alignment.TopEnd).padding(top = 2.dp, end = 4.dp)) { com.jlees.miweather.ui.UsageRing(
@@ -632,21 +671,7 @@ fun RadarPage(vm: WeatherViewModel) {
             ring = 30.dp, text = 9f,
             // the radar's: which source this is, its use, and the other one a tap away (Settings › Radar › Source, here too)
             onTap = if (!layer.radar) null else { u ->
-                vm.ask = com.jlees.miweather.Ask("Radar Source", "${u.meaning}\n\n${u.about}", below = { close ->
-                    // every source, as Settings lists rows: the one in use checked, another a tap away
-                    Column {
-                        val all = com.jlees.miweather.data.RadarSource.entries
-                        all.forEachIndexed { i, s ->
-                            val on = s == vm.settings.radarSource
-                            Box(Modifier.segment(i, all.size)) {
-                                com.jlees.miweather.ui.settings.Item(s.icon, s.label, s.detail, onClick = {
-                                    close()
-                                    if (!on) vm.updateSettings { copy(radarSource = s) }
-                                }, trailing = { if (on) com.jlees.miweather.ui.common.Sym("check", 22f, ui.cs.primary) })
-                            }
-                        }
-                    }
-                })
+                vm.ask = com.jlees.miweather.Ask(str(R.string.radar_source), "${u.meaning}\n\n${u.about}", below = { close -> SourceChoice(vm, close) })
             },
         ) }
 
@@ -675,25 +700,32 @@ fun RadarPage(vm: WeatherViewModel) {
                                     usTimes != null && !snow -> n0qRamp()
                                     else -> originalRamp(snow)
                                 }
-                                ramp to ("Light" to "Heavy")
+                                ramp to (str(R.string.light_end) to str(R.string.heavy_end))
                             }
                             RadarLayer.TEMPERATURE -> palette.temp to (vm.units.t(TEMP_LOW) to vm.units.t(TEMP_HIGH))
-                            RadarLayer.PRESSURE -> PRESSURE_RAMP to ("Low · " + vm.units.press(PRESSURE_LOW) to "High · " + vm.units.press(PRESSURE_HIGH))
+                            RadarLayer.PRESSURE -> PRESSURE_RAMP to (str(R.string.low_2) + vm.units.press(PRESSURE_LOW) to str(R.string.high_3) + vm.units.press(PRESSURE_HIGH))
                             RadarLayer.WIND -> null
                         }
                         // (tapped: the Colors pack where the key shows it, and on the rain and snow the warnings switch,
                         // chosen right here, the same settings as Settings › Radar)
                         val packed = layer == RadarLayer.TEMPERATURE || (layer.radar && radarStyle != RadarStyle.ORIGINAL)
                         key?.let { (ramp, ends) ->
-                            // (its tap said for what it opens: colors, warnings, or both)
-                            val tapLabel = if (!layer.radar) "Change the radar's colors" else if (packed) "Change the radar's colors and warnings" else "Show or hide warnings"
+                            // (its tap said for what it opens: the colors, or on the rain and snow the radar's menu: the
+                            // colors where the key shows the pack, the warnings and the source, so switching source isn't
+                            // only the usage ring's; Original's the same menu, without the colors it doesn't use)
+                            val tapLabel = if (!layer.radar) str(R.string.change_the_radar_s_colors) else str(R.string.change_the_radar_s_colors_warnings_source)
                             ColorKey(ramp, ends.first, ends.second, tapLabel, onTap = if (!packed && !layer.radar) null else { {
-                                val title = if (!layer.radar) "Radar Colors" else if (packed) "Colors & Warnings" else "Warnings"
-                                val what = listOfNotNull(if (packed) "how the radar colors rain, snow and temperature" else null, if (layer.radar) "whether the US's storm warnings are outlined" else null).joinToString(", and ")
-                                vm.ask = com.jlees.miweather.Ask(title, what.replaceFirstChar { it.uppercase() } + ". The same as Settings › Radar.", below = {
+                                val title = if (!layer.radar) str(R.string.radar_colors) else str(R.string.radar)
+                                val what = if (!layer.radar) str(R.string.how_the_radar_colors_rain_snow).replaceFirstChar { it.uppercase() } + str(R.string.the_same_as_settings_radar)
+                                    else if (packed) str(R.string.radar_menu_about) else str(R.string.radar_menu_about_original)
+                                vm.ask = com.jlees.miweather.Ask(title, what, below = { close ->
                                     Column {
                                         if (packed) com.jlees.miweather.ui.settings.RadarColorsItem(vm)
-                                        if (layer.radar) com.jlees.miweather.ui.settings.RadarWarningsItem(vm)
+                                        if (layer.radar) {
+                                            com.jlees.miweather.ui.settings.RadarWarningsItem(vm)
+                                            Spacer(Modifier.height(12.dp))
+                                            SourceChoice(vm, close)
+                                        }
                                     }
                                 })
                             } })
@@ -705,8 +737,8 @@ fun RadarPage(vm: WeatherViewModel) {
                         val next = RadarStyle.entries[(radarStyle.ordinal + 1) % RadarStyle.entries.size]
                         Row(
                             Modifier.padding(end = 8.dp).height(48.dp).shadow6().background(ui.cs.surfaceContainerHigh, CircleShape)
-                                .semantics { contentDescription = "Radar style: ${radarStyle.label}" }
-                                .clickable(onClickLabel = "Change to ${next.label}") { haptics?.tick(); vm.updateSettings { copy(radarStyle = next) } }
+                                .semantics { contentDescription = str(R.string.radar_style_x, radarStyle.label) }
+                                .clickable(onClickLabel = str(R.string.change_to_x, next.label)) { haptics?.tick(); vm.updateSettings { copy(radarStyle = next) } }
                                 .padding(start = 14.dp, end = 16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -719,25 +751,25 @@ fun RadarPage(vm: WeatherViewModel) {
                         val haptics = LocalHaptics.current
                         Box(
                             Modifier.size(48.dp).shadow6().clip(CircleShape).background(ui.cs.surfaceContainerHigh)
-                                .semantics { contentDescription = "Back to ${place.name}" }
+                                .semantics { contentDescription = str(R.string.back_to_x, place.name) }
                                 .combinedClickable(
-                                    onClickLabel = "Back to ${place.name}", onLongClickLabel = "Back to ${place.name} at the usual zoom",
+                                    onClickLabel = str(R.string.back_to_x, place.name), onLongClickLabel = str(R.string.back_to_x_at_the_usual, place.name),
                                     onLongClick = { haptics?.tick(); centreOn(place, PLACE_ZOOM) },
                                 ) { centreOn(place, zoom) },
                             contentAlignment = Alignment.Center,
                         ) { Sym("my_location", 22f, ui.cs.onSurface) }
                     }
                 }
-                // the layers, just above the Pill: icons, the chosen one opening out to its name
+                // the layers, just above the Pill: each an icon with its name under it
                 Box(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                     // (rain and snow, then NOAA GFS's: wind, temperature, pressure)
                     // (what the source can tell: Rain and Snow from one that tells them apart, one Precipitation layer from one
                     // that can't, NOAA's; RadarSource.snowApart)
                     val apart = vm.settings.radarSource.snowApart
-                    ConnectedIconChoice(
+                    LayerChoice(
                         RadarLayer.entries.filter { apart || it != RadarLayer.SNOW }
-                            .map { Triple(it, if (it == RadarLayer.RAIN && !apart) "Precipitation" else it.label, it.icon) },
-                        layer, off = ui.cs.surfaceContainerHigh,
+                            .map { Triple(it, if (it == RadarLayer.RAIN && !apart) str(R.string.precipitation) else it.label, it.icon) },
+                        layer,
                     ) { layer = it }
                 }
             }
@@ -770,7 +802,9 @@ fun RadarPage(vm: WeatherViewModel) {
                         alpha = if (morphFrom != null && pillRest == null && m > 0f) 0f else 1f
                     }
                     .background(androidx.compose.ui.graphics.lerp(ui.pillBar, ui.cs.surfaceContainerHigh, m))
-                    .height(70.dp),
+                    // (70dp, taller only when a message and its button need it, at large text: never cut off; the morph
+                    // goes from the size it's measured at)
+                    .heightIn(min = 70.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 val haptics = LocalHaptics.current
@@ -786,17 +820,19 @@ fun RadarPage(vm: WeatherViewModel) {
                 }
                 // the whole Pill is the scrubber: a tap or a sideways drag anywhere on it is that moment (swiping it down
                 // still closes the radar: only sideways drags are taken here)
+                // (not while the Pill says the map's outside NOAA's reach: there's nothing to scrub, and its button's there)
+                val quiet = layer.radar && outsideUs
                 Row(
-                    Modifier.fillMaxSize()
-                        .pointerInput(count, nowAt) {
-                            if (count < 2) return@pointerInput
+                    Modifier.fillMaxWidth().heightIn(min = 70.dp)
+                        .pointerInput(count, nowAt, quiet) {
+                            if (count < 2 || quiet) return@pointerInput
                             // the track's ends, as the slider has them (its thumb's half width in from the row's padding)
                             val inset = 24.dp.toPx() + 10.dp.toPx()
                             fun at(x: Float) = scrubPosition(((x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f), nowAt, count)
                             detectHorizontalDragGestures(onDragStart = { scrubTo(at(it.x)) }) { change, _ -> change.consume(); scrubTo(at(change.position.x)) }
                         }
-                        .pointerInput(count, nowAt) {
-                            if (count < 2) return@pointerInput
+                        .pointerInput(count, nowAt, quiet) {
+                            if (count < 2 || quiet) return@pointerInput
                             val inset = 24.dp.toPx() + 10.dp.toPx()
                             detectTapGestures { o -> scrubTo(scrubPosition(((o.x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f), nowAt, count)) }
                         }
@@ -806,17 +842,36 @@ fun RadarPage(vm: WeatherViewModel) {
                     // (its own scope: the time, the loading bar and the slider follow every scrub step and every picture
                         // read; read here, only they redo, not the whole page with its controls)
                     com.jlees.miweather.ui.common.OwnScope { Column(Modifier.weight(1f).padding(start = 4.dp)) {
+                        val radarFailed = layer.radar && failed && times.isEmpty()
+                        val outside = layer.radar && times.isNotEmpty() && outsideUs
+                        val gridDown = layer.forecast && gridFailed && grids[layer] == null
+                        // (Smooth scrubbed onto a moment it hasn't read yet: the map's empty because it's loading, not dry)
+                        val unread = smooth && !atLatest && momentAt(times, pos)?.let { t -> blobs?.takeIf { it.snow == (layer == RadarLayer.SNOW) }?.let { framesAround(it.times, t) } } == null
                         val line = when {
-                            layer.radar && failed && times.isEmpty() -> if (noaa) com.jlees.miweather.weather.Http.failure("mesonet.agron.iastate.edu", "Iowa State") else com.jlees.miweather.weather.Http.failure("api.rainviewer.com", "RainViewer")
-                            layer.radar && times.isEmpty() -> "Loading radar…"
-                            layer.radar && outsideUs -> "NOAA's radar covers the lower 48 states"
-                            layer.forecast && gridFailed && grids[layer] == null -> com.jlees.miweather.weather.Http.failure(com.jlees.miweather.weather.Gfs.HOST, "NOAA")
-                            else -> momentLine(times, pos, nowAt, zone, h24)
+                            // (and that it's trying again, quietly every 30 seconds; a tap tries at once)
+                            radarFailed -> str(R.string.x_trying_again, if (noaa) com.jlees.miweather.weather.Http.failure("mesonet.agron.iastate.edu", str(R.string.iowa_state)) else com.jlees.miweather.weather.Http.failure("api.rainviewer.com", str(R.string.rainviewer)))
+                            layer.radar && times.isEmpty() -> str(R.string.loading_radar)
+                            outside -> str(R.string.noaa_s_radar_covers_the_lower)
+                            gridDown -> com.jlees.miweather.weather.Http.failure(com.jlees.miweather.weather.Gfs.HOST, "NOAA")
+                            else -> momentLine(times, pos, nowAt, zone, h24, loading = layer.radar && unread, offline = layer.radar && offline)
+                        }
+                        // a message's next step, beside it: the other source (outside NOAA's reach, or the source out of
+                        // reach), or the forecast asked again
+                        val other = com.jlees.miweather.data.RadarSource.entries.first { it != vm.settings.radarSource }
+                        val action: Pair<String, () -> Unit>? = when {
+                            // (NOAA offered only where it covers the view: elsewhere, just the line's tap to try again)
+                            outside || (radarFailed && (noaa || meetsUs(viewArea(cx, cy, zoom, viewPx.width.toFloat(), viewPx.height.toFloat(), tileDp)))) ->
+                                str(R.string.use_x, other.label) to { vm.updateSettings { copy(radarSource = other) } }
+                            gridDown -> str(R.string.try_again) to { gridAttempt++ }
+                            else -> null
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             // the time takes the row; the loading bar (or spinner) pinned at its end, still however the time's width changes
                             // (just a message, with nothing to play: in the middle of the Pill)
-                            Txt(line, 14f, ui.cs.onSurface, ui.semibold, Modifier.weight(1f), maxLines = 1,
+                            Txt(line, 14f, ui.cs.onSurface, ui.semibold,
+                                Modifier.weight(1f).then(if (radarFailed) Modifier.clickable(onClickLabel = str(R.string.try_again)) { attempt++ } else Modifier),
+                                // (a message is shown whole, however large the text: the Pill grows to hold it)
+                                maxLines = if (radarFailed || action != null) Int.MAX_VALUE else 1,
                                 align = if (count > 0) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.Center)
                             // still loading tiles or the forecast: a small spinner beside the time, nothing over the map
                             // Smooth making its rain ready: which stage, and how far through; anything else loading: a spinner
@@ -824,8 +879,12 @@ fun RadarPage(vm: WeatherViewModel) {
                             if (smooth && building && stage != null) LoadBar(stage, loadPart, Modifier.padding(start = 8.dp, end = 4.dp))
                             else if (tiles.pending > 0 || (layer.forecast && gridLoading) || building) androidx.compose.material3.CircularProgressIndicator(Modifier.padding(start = 8.dp, end = 4.dp).size(14.dp), strokeWidth = 2.dp)
                         }
+                        // a message's next step under it, where the slider would be (beside it, at large text it was cut off)
+                        action?.let { (label, act) ->
+                            androidx.compose.material3.TextButton(onClick = act, contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp)) { Txt(label, 14f, ui.cs.primary, ui.bold) }
+                        }
                         // the slider glides through the frames, the blobs (or pictures) between them following the finger
-                        if (count > 1) Box {
+                        if (count > 1 && action == null) Box {
                             Slider(
                                 // (the past over its first half, what's ahead over its second: now in the middle in every style)
                                 value = scrubFraction(pos.coerceIn(0f, (count - 1).toFloat()), nowAt, count),
@@ -863,7 +922,7 @@ private fun LoadBar(stage: LoadStage, part: Float, modifier: Modifier = Modifier
     val fill = key(stage) { androidx.compose.animation.core.animateFloatAsState(part, Motion.enter(200), label = "load").value }
     val pct = (part * 100).roundToInt()
     Row(
-        modifier.semantics { contentDescription = "Loading the radar: ${stage.label}, $pct%" },
+        modifier.semantics { contentDescription = str(R.string.loading_the_radar_x_x, stage.label, pct) },
         horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
         LoadStage.entries.forEach { s ->
@@ -880,21 +939,26 @@ private fun LoadBar(stage: LoadStage, part: Float, modifier: Modifier = Modifier
  * (over the map's numbers it must stay readable).
  */
 @Composable
-private fun ColorKey(ramp: Ramp, low: String, high: String, tapLabel: String = "Change the radar's colors", onTap: (() -> Unit)? = null) {
+private fun ColorKey(ramp: Ramp, low: String, high: String, tapLabel: String = str(R.string.change_the_radar_s_colors), onTap: (() -> Unit)? = null) {
     val ui = LocalUi.current
     val text = ui.cs.onSurfaceVariant
     val colors = remember(ramp) { List(9) { Color(ramp.at(ramp.stops[0] + (1 - ramp.stops[0]) * it / 8f)) } }
-    Column(
+    Row(
         Modifier.padding(bottom = 6.dp).fillMaxWidth().shadow6(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(ui.cs.surfaceContainerHigh)
             .then(if (onTap != null) Modifier.clickable(onClickLabel = tapLabel, onClick = onTap) else Modifier)
-            .padding(horizontal = 10.dp, vertical = 6.dp).semantics(mergeDescendants = true) { contentDescription = "Color key: $low to $high" },
+            .padding(horizontal = 10.dp, vertical = 6.dp).semantics(mergeDescendants = true) { contentDescription = str(R.string.color_key_x_to_x, low, high) },
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Brush.horizontalGradient(colors)))
-        Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
-            Txt(low, 11f, text, ui.semibold, maxLines = 1, scaled = false, pan = false)
-            Spacer(Modifier.weight(1f))
-            Txt(high, 11f, text, ui.semibold, maxLines = 1, scaled = false, pan = false)
+        Column(Modifier.weight(1f)) {
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Brush.horizontalGradient(colors)))
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp)) {
+                Txt(low, 11f, text, ui.semibold, maxLines = 1, scaled = false, pan = false)
+                Spacer(Modifier.weight(1f))
+                Txt(high, 11f, text, ui.semibold, maxLines = 1, scaled = false, pan = false)
+            }
         }
+        // (tappable: a chevron says so; it opened a menu with nothing showing it would)
+        if (onTap != null) Sym("chevron_right", 18f, text, Modifier.padding(start = 4.dp))
     }
 }
 
@@ -938,7 +1002,9 @@ private fun Modifier.shadow6(shape: androidx.compose.ui.graphics.Shape = CircleS
  * is scrubbed, to 5 minutes or the hour), with its day when it isn't today; "Now" at now, and the radar's moments ahead
  * marked as the forecast.
  */
-private fun momentLine(times: List<Long>, pos: Float, nowAt: Int, zone: java.time.ZoneId, h24: Boolean): String {
+// ([loading]: the moment's frames not read yet, "Loading 5:00 PM…"; [offline]: the last refresh failed, older radar kept;
+// the newest frame old: "Latest, 35 min ago" rather than "Now")
+private fun momentLine(times: List<Long>, pos: Float, nowAt: Int, zone: java.time.ZoneId, h24: Boolean, loading: Boolean = false, offline: Boolean = false): String {
     if (times.isEmpty()) return ""
     val t = momentAt(times, pos) ?: return ""
     val now = System.currentTimeMillis() / 1000
@@ -947,10 +1013,78 @@ private fun momentLine(times: List<Long>, pos: Float, nowAt: Int, zone: java.tim
     val latest = times[nowAt.coerceIn(0, times.lastIndex)]
     val shown = if (t - latest > 3600) t / 900 * 900 else t / 300 * 300
     val day = dateAt(shown, zone).let { d -> if (d == dateAt(now, zone)) "" else dayLabel(d, dateAt(now, zone)) + " " }
-    return when {
-        kotlin.math.abs(pos - nowAt) < 1e-3f -> clock(latest, zone, h24) + " · Now"
-        pos < nowAt -> day + clock(shown, zone, h24)
-        else -> day + clock(shown, zone, h24) + " · Forecast"
+    val atNow = kotlin.math.abs(pos - nowAt) < 1e-3f
+    val time = if (atNow) clock(latest, zone, h24) else day + clock(shown, zone, h24)
+    if (loading) return str(R.string.loading_x, time)
+    val line = when {
+        atNow -> time + (staleMinutes(latest, now)?.let { if (it < 60) str(R.string.latest_x_min_ago, it) else str(R.string.latest_x_hr_ago, it / 60) } ?: str(R.string.now_2))
+        pos < nowAt -> time
+        else -> time + str(R.string.forecast_2)
+    }
+    return if (offline) line + str(R.string.offline_2) else line
+}
+
+/** How old the newest radar is, in minutes, when it's old enough not to be called now (over [STALE_MINUTES]); else null. */
+internal fun staleMinutes(latest: Long, now: Long): Long? = ((now - latest) / 60).takeIf { it > STALE_MINUTES }
+private const val STALE_MINUTES = 20
+
+/** Warnings are as of now: scrubbed further back than this (seconds), they're hidden. */
+private const val WARNINGS_PAST_S = 30 * 60
+
+/** Every radar source, as Settings lists rows: the one in use checked, another a tap away (closing the box it's in, [close]). */
+@Composable
+private fun SourceChoice(vm: WeatherViewModel, close: () -> Unit) {
+    val ui = LocalUi.current
+    Column {
+        val all = com.jlees.miweather.data.RadarSource.entries
+        all.forEachIndexed { i, s ->
+            val on = s == vm.settings.radarSource
+            Box(Modifier.segment(i, all.size)) {
+                com.jlees.miweather.ui.settings.Item(s.icon, s.label, s.detail, onClick = {
+                    close()
+                    if (!on) vm.updateSettings { copy(radarSource = s) }
+                }, trailing = { if (on) Sym("check", 22f, ui.cs.primary) })
+            }
+        }
+    }
+}
+
+/**
+ * The radar's layers as connected buttons, each its icon with its name under it (an icon alone, as all but the chosen
+ * one were, didn't say what Wind, Temperature or Pressure were); a long name shrinks to fit its button.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun LayerChoice(options: List<Triple<RadarLayer, String, String>>, value: RadarLayer, onPick: (RadarLayer) -> Unit) {
+    val ui = LocalUi.current
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(androidx.compose.material3.ButtonGroupDefaults.ConnectedSpaceBetween)) {
+        options.forEachIndexed { i, (v, label, icon) ->
+            androidx.compose.material3.ToggleButton(
+                checked = v == value, onCheckedChange = { onPick(v) },
+                modifier = Modifier.weight(1f).semantics { role = androidx.compose.ui.semantics.Role.RadioButton },
+                shapes = when (i) {
+                    0 -> androidx.compose.material3.ButtonGroupDefaults.connectedLeadingButtonShapes()
+                    options.lastIndex -> androidx.compose.material3.ButtonGroupDefaults.connectedTrailingButtonShapes()
+                    else -> androidx.compose.material3.ButtonGroupDefaults.connectedMiddleButtonShapes()
+                },
+                // (the unchosen ones in the floating buttons' colour, over the map)
+                colors = androidx.compose.material3.ToggleButtonDefaults.colors(containerColor = ui.cs.surfaceContainerHigh),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    val ink = androidx.compose.material3.LocalContentColor.current
+                    Sym(icon, 20f, ink)
+                    // (sized in dp, not grown with the system's font size: a name in a fifth of the row has no room to grow
+                    // into, and TalkBack reads each button's name)
+                    val fs = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                    androidx.compose.foundation.text.BasicText(
+                        label, maxLines = 1,
+                        style = androidx.compose.material3.MaterialTheme.typography.labelSmall.copy(color = ink),
+                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = (8f / fs).sp, maxFontSize = (11f / fs).sp),
+                    )
+                }
+            }
+        }
     }
 }
 

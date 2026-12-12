@@ -3,6 +3,10 @@
 // geocoder on the phone; when that can't name it, it's just "My Location".
 package com.jlees.miweather.location
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -13,7 +17,6 @@ import androidx.core.location.LocationManagerCompat
 import com.jlees.miweather.weather.Place
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Locale
 import kotlin.coroutines.resume
 import kotlin.math.round
 
@@ -68,9 +71,9 @@ object Locate {
     private fun name(ctx: Context, lat: Double, lon: Double): Place? {
         // (debug installs on sample data ask nothing of anyone's servers, the phone's geocoder's included: unnamed)
         if (com.jlees.miweather.weather.Samples.on) return null
-        val a = runCatching { if (Geocoder.isPresent()) Geocoder(ctx, Locale.getDefault()).getFromLocation(lat, lon, 1)?.firstOrNull() else null }.getOrNull() ?: return null
+        val a = runCatching { if (Geocoder.isPresent()) Geocoder(ctx, com.jlees.miweather.ui.common.Words.locale).getFromLocation(lat, lon, 1)?.firstOrNull() else null }.getOrNull() ?: return null
         return Place(
-            ID, a.locality ?: a.subAdminArea ?: a.adminArea ?: "My Location", a.adminArea.orEmpty(), a.countryName.orEmpty(),
+            ID, a.locality ?: a.subAdminArea ?: a.adminArea ?: str(R.string.my_location), a.adminArea.orEmpty(), a.countryName.orEmpty(),
             a.countryCode.orEmpty(), lat, lon, here = true,
         )
     }

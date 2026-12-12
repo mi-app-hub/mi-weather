@@ -143,7 +143,8 @@ class Tiles(private val dir: File) {
             val px = IntArray(bmp.width * bmp.height).also { bmp.getPixels(it, 0, bmp.width, 0, 0, bmp.width, bmp.height) }
             // RainViewer's ("rain", "snow"), read by its colours
             // (or RainViewer's coverage, "cover": the map's shade where it has no radar)
-            when (kind) { "cover" -> shadeOf(px); else -> keepOnly(px, snow = kind == "snow") }
+            // (or NOAA's, "n0q" / "refp": what's too faint to be rain or snow taken out, IemPalette.kt's floor)
+            when (kind) { "cover" -> shadeOf(px); "n0q", "refp" -> dropUnderFloor(px, refp = kind == "refp"); else -> keepOnly(px, snow = kind == "snow") }
             // what's taken out is see-through: a picture decoded as opaque would draw it black
             bmp.setHasAlpha(true)
             bmp.setPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)

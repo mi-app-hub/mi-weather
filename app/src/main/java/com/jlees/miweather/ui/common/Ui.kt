@@ -60,11 +60,24 @@ import androidx.compose.ui.unit.sp
 import com.jlees.miweather.R
 import com.jlees.miweather.data.AppFont
 
-/** Google Sans Flex (M3 Expressive typeface). The heaviest weight uses the rounded (ROND) axis for display text. */
-private fun gsf(w: Int, rond: Float = 0f) = Font(
+/**
+ * Google Sans Flex (M3 Expressive typeface). The heaviest weight uses the rounded (ROND) axis for display text. Android 8
+ * (API 26–27) doesn't apply a variable font's axes as set (bold titles came out loosely spaced, letters too narrow for
+ * their gaps, 2026-12-08), so there each weight is its own file, cut from the same font (`res/font/gsf_*.ttf`,
+ * fontTools' instancer); Android 9 and up use the one variable file.
+ */
+private fun gsf(w: Int, rond: Float = 0f) = if (android.os.Build.VERSION.SDK_INT < 28) Font(bakedWeight(w, rond > 0f), FontWeight(w)) else Font(
     R.font.google_sans_flex, FontWeight(w),
     variationSettings = FontVariation.Settings(FontVariation.weight(w), FontVariation.Setting("ROND", rond)),
 )
+
+private fun bakedWeight(w: Int, round: Boolean) = when (w) {
+    400 -> if (round) R.font.gsf_400_round else R.font.gsf_400
+    500 -> if (round) R.font.gsf_500_round else R.font.gsf_500
+    600 -> if (round) R.font.gsf_600_round else R.font.gsf_600
+    700 -> if (round) R.font.gsf_700_round else R.font.gsf_700
+    else -> R.font.gsf_800_round // (800 is only ever rounded)
+}
 
 private val SansFlexStandard = FontFamily(gsf(400), gsf(500), gsf(600), gsf(700), gsf(800, 100f))
 private val SansFlexRounded = FontFamily(gsf(400, 100f), gsf(500, 100f), gsf(600, 100f), gsf(700, 100f), gsf(800, 100f))
@@ -189,15 +202,19 @@ fun Txt(
     font: FontFamily? = null,
     /** False: never pans, even where panning is on (web addresses: the site is what matters, so "…" is fine). */
     pan: Boolean = true,
+    /** Shrinks as far as this size to fit before it pans or ends in "…" (a card's number: "8 Very Hi…" on a half-width card at large text). */
+    minSize: Float? = null,
 ) {
-    val fs = if (scaled) size * LocalUi.current.fontScale else size
-    val oneLine = maxLines == 1 && panning() && pan
+    val k = if (scaled) LocalUi.current.fontScale else 1f
+    val fs = size * k
+    val oneLine = maxLines == 1 && panning() && pan && minSize == null
     BasicText(
         text = text,
         modifier = if (oneLine) modifier.panIfLong() else modifier,
         maxLines = maxLines,
         softWrap = !oneLine,
         overflow = if (oneLine) TextOverflow.Clip else TextOverflow.Ellipsis,
+        autoSize = minSize?.let { androidx.compose.foundation.text.TextAutoSize.StepBased((it * k).sp, fs.sp, 1.sp) },
         style = TextStyle(
             color = color, fontSize = fs.sp, fontFamily = font ?: LocalUi.current.font, fontWeight = weight,
             textAlign = align ?: TextAlign.Unspecified,
@@ -349,3 +366,18 @@ fun OwnScope(content: @androidx.compose.runtime.Composable () -> Unit) = content
  */
 @androidx.compose.runtime.Composable
 fun spWidth(sp: Int): androidx.compose.ui.unit.Dp = with(androidx.compose.ui.platform.LocalDensity.current) { (sp * LocalUi.current.fontScale).sp.toDp() }
+
+/**
+ * The widest of [texts] as [Txt] draws them at [size] and [weight] (the app's Font Size and the phone's own counted), and
+ * never under [atLeast]: a column as wide as what's in it. A width guessed from the text size fell behind the text at
+ * large sizes ("Tomorr…" at 130%, 2026-12-09).
+ */
+@androidx.compose.runtime.Composable
+fun textWidth(texts: List<String>, size: Float, weight: FontWeight, atLeast: androidx.compose.ui.unit.Dp = 0.dp): androidx.compose.ui.unit.Dp {
+    val ui = LocalUi.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val style = TextStyle(fontSize = (size * ui.fontScale).sp, fontFamily = ui.font, fontWeight = weight)
+    val px = androidx.compose.runtime.remember(texts, style, density) { texts.maxOfOrNull { measurer.measure(it, style, maxLines = 1).size.width } ?: 0 }
+    return maxOf(with(density) { px.toDp() }, atLeast)
+}

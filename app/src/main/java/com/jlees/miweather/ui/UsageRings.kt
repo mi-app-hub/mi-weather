@@ -3,6 +3,10 @@
 // Settings › Usage, which lists them all and turns the rings on and off (Settings.usageRings). Tapping one says what it is.
 package com.jlees.miweather.ui
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -59,7 +63,7 @@ fun UsageRing(vm: WeatherViewModel, use: () -> ApiUse, modifier: Modifier = Modi
     // (tapped anywhere in a 48dp square around it, however small it's drawn; [modifier], a backing disc and its shadow,
     // drawn around the ring before the ring's own clip, so they stay whole and round: it's for what's drawn, not placing)
     Box(
-        Modifier.minimumInteractiveComponentSize().then(modifier).clip(CircleShape).clickable(onClickLabel = "What this is") { if (onTap != null) onTap(u) else vm.ask = Ask("${u.name} Use", "${u.meaning}\n\n${u.about}") }
+        Modifier.minimumInteractiveComponentSize().then(modifier).clip(CircleShape).clickable(onClickLabel = str(R.string.what_this_is)) { if (onTap != null) onTap(u) else vm.ask = Ask(str(R.string.x_use, u.name), "${u.meaning}\n\n${u.about}") }
             .semantics { contentDescription = "${u.name}: ${u.used}" }.size(ring),
         contentAlignment = Alignment.Center,
     ) {
@@ -67,7 +71,9 @@ fun UsageRing(vm: WeatherViewModel, use: () -> ApiUse, modifier: Modifier = Modi
             progress = { share ?: 0f }, modifier = Modifier.size(ring), strokeWidth = ring / 11,
             color = if ((share ?: 0f) >= 1f) ui.cs.error else ui.cs.primary, trackColor = ui.cs.onSurfaceVariant.copy(alpha = 0.25f),
         )
-        if (share != null) Txt("${(share * 100).toInt()}%", text, ui.cs.onSurface, ui.bold, maxLines = 1, pan = false)
-        else Txt(u.used.substringBefore(' '), text, ui.cs.onSurfaceVariant, ui.bold, maxLines = 1, pan = false)
+        // (grown with the font size only as far as the disc holds it: at the largest sizes "100%" ran out over the ring)
+        val fit = minOf(text * ui.fontScale, ring.value * 0.3f / androidx.compose.ui.platform.LocalDensity.current.fontScale)
+        if (share != null) Txt("${(share * 100).toInt()}%", fit, ui.cs.onSurface, ui.bold, maxLines = 1, scaled = false, pan = false)
+        else Txt(u.used.substringBefore(' '), fit, ui.cs.onSurfaceVariant, ui.bold, maxLines = 1, scaled = false, pan = false)
     }
 }

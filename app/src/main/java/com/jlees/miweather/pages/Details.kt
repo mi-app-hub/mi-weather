@@ -2,8 +2,11 @@
 // day, and each number (with a chart of what's coming and what it means). Air quality and alerts are in AirAlerts.kt.
 package com.jlees.miweather.pages
 
+import com.jlees.miweather.R
+
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -13,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.jlees.miweather.Metric
 import com.jlees.miweather.WeatherViewModel
@@ -24,11 +28,12 @@ import kotlin.math.roundToInt
 
 
 /** The chart's tabs: what's charted over the next 48 hours. */
-private enum class HourChart(val label: String) { TEMP("Temperature"), RAIN("Rain"), WIND("Wind"), UV("UV") }
+private enum class HourChart(@androidx.annotation.StringRes private val labelId: Int) { TEMP(R.string.temperature), RAIN(R.string.rain), WIND(R.string.wind), UV(R.string.uv); val label: String get() = str(labelId) }
 
-/** The next 48 hours: a chart (temperature, rain, wind or UV) and every hour as a row. */
+/** The next 48 hours: a chart (temperature, rain, wind or UV) and every hour as a row; [at]: the hour tapped, opened at. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-fun HourlyPage(vm: WeatherViewModel, id: String) {
+fun HourlyPage(vm: WeatherViewModel, id: String, at: Long? = null) {
     val f = vm.store.forecasts[id] ?: return NoForecast(vm, id)
     val ui = LocalUi.current
     val u = vm.units
@@ -39,7 +44,26 @@ fun HourlyPage(vm: WeatherViewModel, id: String) {
     // (UV picked, then the forecast became one with no UV: back to temperature, not a flat 0 with no tab lit)
     val showing = if (chart == HourChart.UV && !f.hasUv) HourChart.TEMP else chart
     val today = dateAt(now, f.zone)
-    PageList {
+    // (the hours' column as wide as its widest label at this Font Size: "12 PM" was cut at large text)
+    val hourColumn = textWidth(hours.map { hourLabel(it.time, f.zone, h24) }, 14f, ui.semibold, atLeast = spWidth(52))
+    // the hour tapped on the home page: the list opens at its row, its day's heading over it (at the heading itself when
+    // it's the day's first; else a heading's height above the row, where the held heading sits); the first hour, at the
+    // top as ever
+    // (items: the line, the tabs and the chart, then each day's heading and hours)
+    var startAt = 0; var underHeading = false
+    if (at != null && hours.size > 1 && at > hours[0].time) {
+        var i = 3; var day: LocalDate? = null
+        for (h in hours) {
+            val d = dateAt(h.time, f.zone)
+            val heading = d != day
+            if (heading) { day = d; i++ }
+            if (h.time >= at) { startAt = if (heading) i - 1 else i; underHeading = !heading; break }
+            i++
+        }
+    }
+    // (a heading's height: its 30 dp of padding and a line of its 15 sp words, and the gap under it)
+    PageList(startAt, startBack = if (underHeading) 30.dp + spWidth(21) + listGap().dp else 0.dp) {
+        item(key = "updated") { UpdatedLine(Modifier.listInset().padding(start = 4.dp), f.fetchedAt) }
         item(key = "tabs") {
             LazyRow(contentPadding = PaddingValues(horizontal = if (ui.tableLists) 20.dp else 0.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(HourChart.entries.filter { it != HourChart.UV || f.hasUv }) { c -> ChipButton(c.label, showing == c) { chart = c } }
@@ -48,26 +72,33 @@ fun HourlyPage(vm: WeatherViewModel, id: String) {
         item(key = "chart") {
             val label = { t: Long -> hourLabel(t, f.zone, h24) }
             when (showing) {
-                HourChart.TEMP -> Chart(hours.map { Pt(it.time, u.temp.of(it.temp)) }, { "${it.roundToInt()}°" }, label, now = now)
-                HourChart.RAIN -> Chart(hours.map { Pt(it.time, it.pop.toDouble()) }, { "${it.roundToInt()}%" }, label, bars = true, floor = 0.0, ceiling = 100.0)
-                HourChart.WIND -> Chart(hours.map { Pt(it.time, u.wind.of(it.wind)) }, { "${it.roundToInt()}" }, label, floor = 0.0, now = now, unit = u.wind.label)
-                HourChart.UV -> Chart(hours.map { Pt(it.time, it.uv) }, { "${uvShown(it)}" }, label, floor = 0.0, now = now)
+                HourChart.TEMP -> Chart(hours.map { Pt(it.time, u.temp.of(it.temp)) }, { "${it.roundToInt()}°" }, label, now = now, zone = f.zone)
+                HourChart.RAIN -> Chart(hours.map { Pt(it.time, it.pop.toDouble()) }, { "${it.roundToInt()}%" }, label, bars = true, floor = 0.0, ceiling = 100.0, now = now, zone = f.zone)
+                HourChart.WIND -> Chart(hours.map { Pt(it.time, u.wind.of(it.wind)) }, { "${it.roundToInt()}" }, label, floor = 0.0, now = now, unit = u.wind.label, zone = f.zone)
+                HourChart.UV -> Chart(hours.map { Pt(it.time, it.uv) }, { "${uvShown(it)}" }, label, floor = 0.0, now = now, zone = f.zone)
             }
         }
         var lastDay: LocalDate? = null
         hours.forEach { h ->
             val d = dateAt(h.time, f.zone)
-            if (d != lastDay) { lastDay = d; item(key = "d:$d") { Heading(if (d == today) "Today" else longDay(d)) } }
+            // (each day's heading held at the top while its hours scroll under it: which day an hour is always shows,
+            // opened at an hour too)
+            if (d != lastDay) { lastDay = d; stickyHeader(key = "d:$d") { Box(Modifier.fillMaxWidth().background(ui.cs.surfaceContainerLow)) { Heading(if (d == today) str(R.string.today) else longDay(d)) } } }
             item(key = h.time) {
                 Row(Modifier.fillMaxWidth().listRow().padding(horizontal = 15.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Txt(hourLabel(h.time, f.zone, h24), 14f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(spWidth(52)), maxLines = 1)
+                    Txt(hourLabel(h.time, f.zone, h24), 14f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.width(hourColumn), maxLines = 1)
                     Sym(condition(h.code).symbol(h.isDay), 24f, ui.cs.onSurface, Modifier.padding(end = 12.dp))
                     Column(Modifier.weight(1f)) {
                         Txt("${u.t(h.temp)}  ${condition(h.code).label}", 15f, ui.cs.onSurface, ui.bold, maxLines = 1)
-                        Txt(listOf("Feels ${u.t(h.feels)}", "${compass(h.windDir)} ${u.windSpeed(h.wind)}", "${h.humidity}%").joinToString(" · "), 12f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 1)
+                        Txt(listOf(str(R.string.feels_x, u.t(h.feels)), str(R.string.wind_x_x, compass(h.windDir), u.windSpeed(h.wind)), str(R.string.humidity_x, h.humidity)).joinToString(" · "), 12f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 2) // (two lines at large text: humidity, now labelled, was cut off the end)
                     }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Txt("${h.pop}%", 14f, if (h.pop >= 30) ui.cs.tertiary else ui.cs.onSurfaceVariant, ui.bold)
+                    // (the chance beside a drop, so it isn't read as a second humidity; TalkBack says what it is)
+                    Column(Modifier.clearAndSetSemantics { contentDescription = listOfNotNull(str(R.string.x_chance_of_rain, h.pop), if (h.precip > 0) u.rainAmount(h.precip) else null).joinToString(str(R.string.list_separator)) }, horizontalAlignment = Alignment.End) {
+                        val chance = if (h.pop >= 30) ui.cs.tertiary else ui.cs.onSurfaceVariant
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Sym("water_drop", 13f, chance, Modifier.padding(end = 2.dp))
+                            Txt("${h.pop}%", 14f, chance, ui.bold)
+                        }
                         if (h.precip > 0) Txt(u.rainAmount(h.precip), 11f, ui.cs.onSurfaceVariant, ui.regular)
                     }
                 }
@@ -81,25 +112,33 @@ fun HourlyPage(vm: WeatherViewModel, id: String) {
 fun DayPage(vm: WeatherViewModel, id: String, date: String) {
     val f = vm.store.forecasts[id] ?: return NoForecast(vm, id)
     // (a day the forecast no longer has, passed or beyond a shorter stand-in's reach: said, not a skeleton pulsing forever)
-    val d = f.days.firstOrNull { it.date == date } ?: return PageList { item(key = "gone") { EmptyState("schedule", "Not in the Forecast") } }
+    val d = f.days.firstOrNull { it.date == date } ?: return PageList { item(key = "gone") { EmptyState("schedule", str(R.string.not_in_the_forecast)) } }
     val ui = LocalUi.current
     val u = vm.units
     val h24 = h24()
     val local = LocalDate.parse(date)
     val hours = f.hours.filter { dateAt(it.time, f.zone) == local }
     val cond = condition(d.code)
+    val di = f.days.indexOf(d)
     PageList {
         item(key = "top") {
             Row(Modifier.fillMaxWidth().listInset().padding(start = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Sym(cond.day, 56f, ui.cs.onSurface, Modifier.padding(end = 16.dp))
-                Column {
-                    Txt("${u.t(d.hi)} / ${u.t(d.lo)}", 34f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
+                Column(Modifier.weight(1f)) {
+                    Txt("${u.t(d.hi)} / ${u.t(d.lo)}", 34f, ui.cs.onSurface, ui.extrabold, maxLines = 1, minSize = 24f)
                     Txt(cond.label, 16f, ui.cs.onSurfaceVariant, ui.semibold)
+                    UpdatedLine(at = f.fetchedAt)
                 }
+                // the day before and after, in place of this one (Back still goes to where it was opened from)
+                @Composable fun Step(to: Day?, label: String, back: Boolean) = androidx.compose.material3.IconButton(onClick = { to?.let { vm.replacePage(com.jlees.miweather.Page.DayPage(id, it.date)) } }, enabled = to != null) {
+                    Sym("chevron_right", 24f, if (to != null) ui.cs.onSurfaceVariant else ui.cs.onSurfaceVariant.copy(alpha = 0.38f), if (back) Modifier.graphicsLayer { scaleX = -1f } else Modifier, label = label)
+                }
+                Step(f.days.getOrNull(di - 1), str(R.string.previous_day), back = true)
+                Step(f.days.getOrNull(di + 1), str(R.string.next_day), back = false)
             }
         }
         if (hours.size > 2) item(key = "chart") {
-            Chart(hours.map { Pt(it.time, u.temp.of(it.temp)) }, { "${it.roundToInt()}°" }, { hourLabel(it, f.zone, h24) })
+            Chart(hours.map { Pt(it.time, u.temp.of(it.temp)) }, { "${it.roundToInt()}°" }, { hourLabel(it, f.zone, h24) }, now = System.currentTimeMillis() / 1000)
         }
         if (hours.isNotEmpty()) item(key = "strip") {
             LazyRow(contentPadding = PaddingValues(horizontal = if (ui.tableLists) 20.dp else 0.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -113,24 +152,24 @@ fun DayPage(vm: WeatherViewModel, id: String, date: String) {
                 }
             }
         }
-        item(key = "h1") { Heading("Temperature", "thermostat") }
-        item(key = "hi") { InfoRow("High", u.t(d.hi), "Feels like ${u.t(d.feelsHi)}") }
-        item(key = "lo") { InfoRow("Low", u.t(d.lo), "Feels like ${u.t(d.feelsLo)}") }
-        item(key = "h2") { Heading("Rain & Snow", "water_drop") }
-        item(key = "pop") { InfoRow("Chance", "${d.pop}%", "Of at least a little, at some point in the day") }
-        item(key = "amt") { InfoRow("Amount", u.rainAmount(d.precip), if (d.precipHours > 0) "Over about ${d.precipHours.roundToInt()} hours" else null) }
-        if (d.snow > 0) item(key = "snow") { InfoRow("Snow", u.snowAmount(d.snow)) }
-        item(key = "h3") { Heading("Wind", "air") }
-        item(key = "wind") { InfoRow("Strongest", u.windSpeed(d.windMax), "Mostly from the ${compass(d.windDir)}") }
-        item(key = "gust") { InfoRow("Gusts", "Up to ${u.windSpeed(d.gustMax)}", beaufort(d.gustMax).second) }
-        item(key = "h4") { Heading("Sun", "clear_day") }
-        if (d.sunrise > 0) item(key = "rise") { InfoRow("Sunrise", clock(d.sunrise, f.zone, h24)) }
-        if (d.sunset > 0) item(key = "set") { InfoRow("Sunset", clock(d.sunset, f.zone, h24)) }
-        item(key = "day") { InfoRow("Daylight", duration(d.daylight)) }
-        if (f.hasUv) item(key = "uv") { InfoRow("UV peak", "${uvShown(d.uvMax)} · ${uvLevel(d.uvMax).label}", uvLevel(d.uvMax).advice) }
+        item(key = "h1") { Heading(str(R.string.temperature), "thermostat") }
+        item(key = "hi") { InfoRow(str(R.string.high), u.t(d.hi), str(R.string.feels_like_x, u.t(d.feelsHi))) }
+        item(key = "lo") { InfoRow(str(R.string.low), u.t(d.lo), str(R.string.feels_like_x, u.t(d.feelsLo))) }
+        item(key = "h2") { Heading(str(R.string.rain_snow), "water_drop") }
+        item(key = "pop") { InfoRow(str(R.string.chance), "${d.pop}%", str(R.string.of_at_least_a_little_at)) }
+        item(key = "amt") { InfoRow(str(R.string.amount), u.rainAmount(d.precip), if (d.precipHours > 0) plural(R.plurals.over_about_hours, d.precipHours.roundToInt()) else null) }
+        if (d.snow > 0) item(key = "snow") { InfoRow(str(R.string.snow), u.snowAmount(d.snow)) }
+        item(key = "h3") { Heading(str(R.string.wind), "air") }
+        item(key = "wind") { InfoRow(str(R.string.strongest), u.windSpeed(d.windMax), str(R.string.mostly_from_the_x, compass(d.windDir))) }
+        item(key = "gust") { InfoRow(str(R.string.gusts), str(R.string.up_to_x, u.windSpeed(d.gustMax)), beaufort(d.gustMax).second) }
+        item(key = "h4") { Heading(str(R.string.sun), "clear_day") }
+        if (d.sunrise > 0) item(key = "rise") { InfoRow(str(R.string.sunrise), clock(d.sunrise, f.zone, h24)) }
+        if (d.sunset > 0) item(key = "set") { InfoRow(str(R.string.sunset), clock(d.sunset, f.zone, h24)) }
+        item(key = "day") { InfoRow(str(R.string.daylight), duration(d.daylight)) }
+        if (f.hasUv) item(key = "uv") { InfoRow(str(R.string.uv_peak), "${uvShown(d.uvMax)} · ${uvLevel(d.uvMax).label}", uvLevel(d.uvMax).advice) }
         // (the day's own noon: at the poles there's no sunset to go by, and every day showed today's moon)
         val m = moon(local.atTime(12, 0).atZone(f.zone).toEpochSecond())
-        item(key = "moon") { InfoRow("Moon", m.name, "${m.illumination}% lit") }
+        item(key = "moon") { InfoRow(str(R.string.moon), m.name, str(R.string.x_lit, m.illumination)) }
     }
 }
 
@@ -153,7 +192,8 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
     val pick: (Long?) -> Unit = { picked = it }
     fun pickedHour() = picked?.let { t -> f.hours.firstOrNull { it.time == t } }
     fun pickedWhen() = picked?.let { momentLabel(it, now, f.zone, h24) + " · " }.orEmpty()
-    PageList {
+    // (each top says how old the forecast is: a saved one was read as current)
+    CompositionLocalProvider(LocalUpdated provides f.fetchedAt) { PageList {
         when (metric) {
             Metric.FEELS -> {
                 item {
@@ -165,7 +205,7 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
                             Txt(u.t(value), 20f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
                             Txt(name, 12f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
                         }
-                        val ends = listOf(feels to "Feels like", temp to "Actual").sortedBy { it.first }
+                        val ends = listOf(feels to str(R.string.feels_like_series), temp to str(R.string.actual)).sortedBy { it.first }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             End(ends[0].first, ends[0].second, end = false)
                             // (each glided graphic in its own scope: dragging along the chart redoes only it, each frame, not the page's top)
@@ -175,22 +215,22 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
                     }
                 }
                 // (the card's look: the felt line bold, the thermometer's thin, the gap between in their temperature colours)
-                item { Chart(hours.map { Pt(it.time, it.feels) }, { "${u.temp.of(it).roundToInt()}°" }, label, now = now, valueColor = { androidx.compose.ui.graphics.Color(tempArgb(it)) }, second = hours.map { Pt(it.time, it.temp) }, onPick = pick) }
-                item { Explain("The bold line is how it feels, the thin one the thermometer, the gap between them coloured from cold to hot. “Feels like” is how warm or cold it seems on bare skin. Wind carries heat away, so a breezy day feels colder than the thermometer says; humid air stops sweat from cooling you, so a muggy day feels warmer. Sunshine adds warmth too.") }
-                item { InfoRow("Today's range", "${u.t(today.feelsLo)} to ${u.t(today.feelsHi)}") }
+                item { Chart(hours.map { Pt(it.time, it.feels) }, { "${u.temp.of(it).roundToInt()}°" }, label, now = now, valueColor = { androidx.compose.ui.graphics.Color(tempArgb(it)) }, second = hours.map { Pt(it.time, it.temp) }, onPick = pick, zone = f.zone) }
+                item { Explain(str(R.string.the_bold_line_is_how_it)) }
+                item { InfoRow(str(R.string.today_s_range), str(R.string.x_to_x, u.t(today.feelsLo), u.t(today.feelsHi))) }
             }
             Metric.WIND -> {
                 val (bf, words) = beaufort(c.wind)
                 item {
                     val h = pickedHour()
                     val wind = h?.wind ?: c.wind; val dir = h?.windDir ?: c.windDir
-                    Hero(u.windSpeed(wind), pickedWhen() + "From the ${compass(dir)} (${dir}°)") { Weathervane(dir, wind, h?.gusts ?: c.gusts, true, sweep, Modifier.size(200.dp)) }
+                    Hero(u.windSpeed(wind), pickedWhen() + str(R.string.from_the_x_x, compass(dir), dir)) { Weathervane(dir, wind, h?.gusts ?: c.gusts, true, sweep, Modifier.size(200.dp)) }
                 }
-                item { Chart(hours.map { Pt(it.time, u.wind.of(it.wind)) }, { "${it.roundToInt()}" }, label, floor = 0.0, now = now, unit = u.wind.label, onPick = pick) }
-                item { InfoRow("Gusts", u.windSpeed(c.gusts), "Brief bursts stronger than the steady wind") }
-                item { InfoRow("Beaufort scale", "Force $bf", words) }
-                item { InfoRow("Today's strongest", u.windSpeed(today.windMax), "Gusts up to ${u.windSpeed(today.gustMax)}") }
-                item { Explain("Wind is named for where it comes from: a north wind blows from the north. The arrow points the way it's blowing. Speeds are measured 10 meters up, so it's often a little calmer at street level and gustier between tall buildings.") }
+                item { Chart(hours.map { Pt(it.time, u.wind.of(it.wind)) }, { "${it.roundToInt()}" }, label, floor = 0.0, now = now, unit = u.wind.label, onPick = pick, zone = f.zone) }
+                item { InfoRow(str(R.string.gusts), u.windSpeed(c.gusts), str(R.string.brief_bursts_stronger_than_the_steady)) }
+                item { InfoRow(str(R.string.beaufort_scale), str(R.string.force_x, bf), words) }
+                item { InfoRow(str(R.string.today_s_strongest), u.windSpeed(today.windMax), str(R.string.gusts_up_to_x, u.windSpeed(today.gustMax))) }
+                item { Explain(str(R.string.wind_is_named_for_where_it)) }
             }
             Metric.HUMIDITY -> {
                 // the page filled like the card's drop: water up to the humidity, the number in it
@@ -198,30 +238,31 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
                     val h = pickedHour()
                     val humidity = h?.humidity ?: c.humidity; val dew = h?.dew ?: c.dew
                     WaterHeader(humidity.toDouble(), sweep) {
-                        Txt("$humidity%", 44f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
+                        Txt("$humidity%", 44f, ui.cs.onSurface, ui.extrabold, maxLines = 1, minSize = 28f)
                         // (the text colour itself: the quieter one was too faint on the water)
-                        Txt(pickedWhen() + "Dew point ${u.t(dew)} · ${dewComfort(dew)}", 15f, ui.cs.onSurface, ui.semibold, maxLines = 2)
+                        Txt(pickedWhen() + str(R.string.dew_point_x_x, u.t(dew), dewComfort(dew)), 15f, ui.cs.onSurface, ui.semibold, maxLines = 4)
+                        UpdatedLine()
                     }
                 }
-                item { Chart(hours.map { Pt(it.time, it.humidity.toDouble()) }, { "${it.roundToInt()}%" }, label, floor = 0.0, ceiling = 100.0, now = now, onPick = pick) }
-                item { Explain("Relative humidity is how close the air is to holding all the water it can at its temperature, so it rises at night as the air cools even when nothing else changes. The dew point says more about how it feels: the temperature at which dew would form. Below ${u.t(10.0)} the air feels dry; from ${u.t(19.0)} it feels humid; from ${u.t(22.0)}, oppressive; from ${u.t(24.0)}, miserable.") }
+                item { Chart(hours.map { Pt(it.time, it.humidity.toDouble()) }, { "${it.roundToInt()}%" }, label, floor = 0.0, ceiling = 100.0, now = now, onPick = pick, zone = f.zone) }
+                item { Explain(str(R.string.relative_humidity_is_how_close_the, u.t(10.0), u.t(19.0), u.t(22.0), u.t(24.0))) }
             }
             Metric.UV -> {
                 // as the Air Quality page: the top washed in its band's colour, the hours as bars each in its band's
                 // (a forecast without UV, the stand-in's: said so, not a "0 · Low" that isn't real)
-                if (c.uv == null) { item { EmptyState("info", "No UV in This Forecast") }; return@PageList }
+                if (c.uv == null) { item { EmptyState("info", str(R.string.no_uv_in_this_forecast)) }; return@PageList }
                 item {
                     val uv = pickedHour()?.uv ?: c.uv
-                    BandHero("${uvShown(uv)}", pickedWhen() + "${uvLevel(uv).label} · today's peak ${uvShown(today.uvMax)}", uvColor(uv)) { hole -> OwnScope { UvArc(glided(uv), sweep, Modifier.fillMaxWidth().height(120.dp), hole = hole) } }
+                    BandHero("${uvShown(uv)}", pickedWhen() + str(R.string.x_today_s_peak_x, uvLevel(uv).label, uvShown(today.uvMax)), uvColor(uv)) { hole -> OwnScope { UvArc(glided(uv), sweep, Modifier.fillMaxWidth().height(120.dp), hole = hole) } }
                 }
                 // (never shorter than 3, so a night of nothing has an axis that reads)
-                item { Chart(hours.take(24).map { Pt(it.time, it.uv) }, { "${uvShown(it)}" }, label, bars = true, floor = 0.0, ceiling = maxOf(3.0, hours.take(24).maxOfOrNull { it.uv } ?: 0.0), now = now, valueColor = { uvColor(it) }, onPick = pick) }
-                item { InfoRow("Today's peak", "${uvShown(today.uvMax)} · ${uvLevel(today.uvMax).label}", uvLevel(today.uvMax).advice) }
-                item { Heading("What the Numbers Mean") }
+                item { Chart(hours.take(24).map { Pt(it.time, it.uv) }, { "${uvShown(it)}" }, label, bars = true, floor = 0.0, ceiling = maxOf(3.0, hours.take(24).maxOfOrNull { it.uv } ?: 0.0), now = now, valueColor = { uvColor(it) }, onPick = pick, zone = f.zone) }
+                item { InfoRow(str(R.string.today_s_peak), "${uvShown(today.uvMax)} · ${uvLevel(today.uvMax).label}", uvLevel(today.uvMax).advice) }
+                item { Heading(str(R.string.what_the_numbers_mean)) }
                 listOf(1.0 to "0–2", 4.0 to "3–5", 7.0 to "6–7", 9.0 to "8–10", 11.0 to "11+").forEach { (v, r) ->
                     item { InfoRow("$r · ${uvLevel(v).label}", "", uvLevel(v).advice) }
                 }
-                item { Explain("The UV index measures the sun's burning ultraviolet light, highest around midday and in summer, and higher at altitude and near snow, sand or water. Clouds block less of it than you'd think.") }
+                item { Explain(str(R.string.the_uv_index_measures_the_sun)) }
             }
             Metric.PRECIP -> {
                 item {
@@ -229,20 +270,20 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
                     // touched), the bar under the finger lit and its hour said above
                     val next = hours.take(24)
                     val h = pickedHour()
-                    Hero(if (h != null) u.rainAmount(h.precip) else u.rainAmount(today.precip), if (h != null) pickedWhen() + "${h.pop}% chance" else "Expected today · ${today.pop}% chance") {
+                    Hero(if (h != null) u.rainAmount(h.precip) else u.rainAmount(today.precip), if (h != null) pickedWhen() + str(R.string.x_chance, h.pop) else str(R.string.expected_today_x_chance, today.pop)) {
                         Column {
                             RainBars(next, sweep, Modifier.fillMaxWidth().height(110.dp).pickAlong(next.map { it.time }, pick)
-                                .semantics { contentDescription = "Next 24 hours: " + next.mapIndexed { i, x -> "${if (i == 0) "Now" else label(x.time)}, ${x.pop}% chance" + if (x.precip >= 0.1) ", ${u.rainAmount(x.precip)}" else "" }.joinToString("; ") }, lit = next.indexOfFirst { it.time == picked }.takeIf { it >= 0 })
+                                .semantics { contentDescription = str(R.string.next_24_hours_2) + next.mapIndexed { i, x -> str(R.string.x_x_chance_hour, if (i == 0) str(R.string.now) else label(x.time), x.pop) + if (x.precip >= 0.1) ", ${u.rainAmount(x.precip)}" else "" }.joinToString("; ") }, lit = next.indexOfFirst { it.time == picked }.takeIf { it >= 0 })
                             Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                                Txt("Now", 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 1)
+                                Txt(str(R.string.now), 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 1)
                                 next.lastOrNull()?.let { Txt(label(it.time), 12f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1) }
                             }
                         }
                     }
                 }
-                item { Heading("Next 7 Days") }
+                item { Heading(str(R.string.next_7_days)) }
                 item { WeekRainBars(f.days.drop(ti).take(7), LocalDate.parse(today.date), u, sweep) }
-                item { Explain("The chance is how likely it is to rain or snow at least a little at some point in that hour or day; it isn't how long or how hard. The amount is the total expected, as melted water for snow (roughly 1 cm of snow for each mm of water).") }
+                item { Explain(str(R.string.the_chance_is_how_likely_it)) }
             }
             Metric.PRESSURE -> {
                 val t = pressureTrend(f.hours, now)
@@ -257,55 +298,59 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
                 item {
                     Chart(f.hours.filter { it.time >= now - 12 * 3600 && it.time <= now + 36 * 3600 }.map { Pt(it.time, it.pressure) },
                         { val v = u.pressure.of(it); if (u.pressure == com.jlees.miweather.data.PressureUnit.INHG) "%.2f".format(v) else "${v.roundToInt()}" },
-                        label, now = now, unit = u.pressure.label, valueColor = { androidx.compose.ui.graphics.Color(com.jlees.miweather.radar.PRESSURE_RAMP.at(com.jlees.miweather.radar.pressureOnRamp(it))) }, onPick = pick)
+                        label, now = now, unit = u.pressure.label, valueColor = { androidx.compose.ui.graphics.Color(com.jlees.miweather.radar.PRESSURE_RAMP.at(com.jlees.miweather.radar.pressureOnRamp(it))) }, onPick = pick, zone = f.zone)
                 }
-                item { Explain((if (before != null) "The faint needle is where it was three hours ago. " else "") + pressureMeaning(t) + " This is the pressure at sea level, so places at any height can be compared; average is about ${u.press(1013.0)}. Under ${u.press(1000.0)} is low (unsettled), over ${u.press(1025.0)} high (settled).") }
+                item { Explain((if (before != null) str(R.string.the_faint_needle_is_where_it) else "") + pressureMeaning(t) + str(R.string.this_is_the_pressure_at_sea, u.press(1013.0), u.press(1000.0), u.press(1025.0))) }
             }
             Metric.VISIBILITY -> {
                 // a terrain going into the distance, the fog as thick as it's hard to see
                 // (a forecast without it, the stand-in's: said so, not "0 m · Fog")
-                if (c.visibility == null) { item { EmptyState("visibility", "No Visibility in This Forecast") }; return@PageList }
+                if (c.visibility == null) { item { EmptyState("visibility", str(R.string.no_visibility_in_this_forecast)) }; return@PageList }
                 item {
                     val v = pickedHour()?.visibility ?: c.visibility
                     FogTerrain(v, sweep) {
-                        Txt(u.dist(v), 44f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
-                        Txt(pickedWhen() + visibilityWord(v), 15f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 2)
+                        Txt(u.dist(v), 44f, ui.cs.onSurface, ui.extrabold, maxLines = 1, minSize = 28f)
+                        Txt(pickedWhen() + visibilityWord(v), 15f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 4)
+                        UpdatedLine()
                     }
                 }
-                item { Chart(hours.mapNotNull { h -> h.visibility?.let { Pt(h.time, u.distance.of(it)) } }, { if (it < 10) "%.1f".format(it) else "%.0f".format(it) }, label, floor = 0.0, now = now, unit = u.distance.label, onPick = pick) }
-                item { Explain("How far you can see clearly. Fog, mist, haze, heavy rain and snow bring it down; under a kilometer is fog. Very clear air can reach well past 20 km.") }
+                item { Chart(hours.mapNotNull { h -> h.visibility?.let { Pt(h.time, u.distance.of(it)) } }, { if (it < 10) "%.1f".format(it) else "%.0f".format(it) }, label, floor = 0.0, now = now, unit = u.distance.label, onPick = pick, zone = f.zone) }
+                item { Explain(str(R.string.how_far_you_can_see_clearly)) }
             }
             Metric.BEST -> {
                 // the panel's bars, large: dragged along (or touched), what that hour is good for, said above
                 val next = hours.take(24)
                 val windows = Outing.entries.associateWith { bestWindow(it, next, f.zone) }
                 fun why(h: Hour) = listOf(
-                    "feels ${u.t(h.feels)}",
-                    if (h.pop <= 10) "dry" else "${h.pop}% chance of rain",
-                    when { h.wind < 12 -> "light wind"; h.wind < 25 -> "breezy"; else -> "windy" },
-                ).joinToString(", ")
+                    str(R.string.feels_x_2, u.t(h.feels)),
+                    if (h.pop <= 10) str(R.string.dry_lower) else str(R.string.x_chance_of_rain, h.pop),
+                    when { h.wind < 12 -> str(R.string.light_wind); h.wind < 25 -> str(R.string.breezy); else -> str(R.string.windy) },
+                ).joinToString(str(R.string.list_separator))
                 item {
                     val h = pickedHour()
                     val soonest = windows.entries.filter { it.value != null }.minByOrNull { it.value!!.start }
                     val (value, note) = when {
                         h != null -> {
                             val good = Outing.entries.filter { o -> goodFor(o, h, java.time.Instant.ofEpochSecond(h.time).atZone(f.zone).hour) }
-                            momentLabel(h.time, now, f.zone, h24) to (if (good.isEmpty()) "Not a good hour to be out" else "Good for " + good.joinToString(" and ") { it.doing }) + " · " + why(h)
+                            momentLabel(h.time, now, f.zone, h24) to (if (good.isEmpty()) str(R.string.not_a_good_hour_to_be) else str(R.string.good_for) + good.joinToString(str(R.string.and)) { it.doing }) + "\n" + why(h).replaceFirstChar { it.uppercase() }
                         }
-                        soonest != null -> spanLabel(soonest.value!!.start, soonest.value!!.end, now, f.zone, h24) to "Best for ${soonest.key.doing} · ${why(soonest.value!!.peak)}"
-                        else -> "No good time" to "Nothing dry and comfortable in the next day"
+                        soonest != null -> spanLabel(soonest.value!!.start, soonest.value!!.end, now, f.zone, h24) to str(R.string.best_for_x, soonest.key.doing) + "\n" + why(soonest.value!!.peak).replaceFirstChar { it.uppercase() }
+                        else -> str(R.string.no_good_time) to str(R.string.nothing_dry_and_comfortable)
                     }
                     Hero(value, note) {
                         Column(Modifier.pickAlong(next.map { it.time }, pick).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             val lit = next.indexOfFirst { it.time == picked }.takeIf { it >= 0 }
                             Outing.entries.forEach { o ->
                                 Column {
-                                    Txt(o.label, 13f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.padding(bottom = 6.dp), maxLines = 1)
+                                    Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Sym(o.symbol, 18f, ui.cs.onSurfaceVariant)
+                                        Txt(o.label, 13f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.padding(start = 6.dp), maxLines = 1)
+                                    }
                                     OutingBar(o, next, f.zone, windows[o], sweep, Modifier.fillMaxWidth().height(18.dp), lit = lit)
                                 }
                             }
                             Row(Modifier.fillMaxWidth()) {
-                                Txt("Now", 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 1)
+                                Txt(str(R.string.now), 12f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.weight(1f), maxLines = 1)
                                 next.lastOrNull()?.let { Txt(label(it.time), 12f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1) }
                             }
                         }
@@ -313,31 +358,31 @@ fun DetailPage(vm: WeatherViewModel, id: String, metric: Metric) {
                 }
                 Outing.entries.forEach { o ->
                     val w = windows[o]
-                    item { InfoRow("Best for ${o.doing}", w?.let { spanLabel(it.start, it.end, now, f.zone, h24) } ?: "No good time", w?.let { why(it.peak).replaceFirstChar { c -> c.uppercase() } } ?: "No hour in the next day is dry and comfortable enough") }
+                    item { InfoRow(str(R.string.best_for_x, o.doing), w?.let { spanLabel(it.start, it.end, now, f.zone, h24) } ?: str(R.string.no_good_time), w?.let { why(it.peak).replaceFirstChar { c -> c.uppercase() } } ?: str(R.string.no_hour_in_the_next_day)) }
                 }
-                item { Explain("Each hour of the next day is scored from its forecast. A walk is best dry, around ${u.t(18.0)}, without much wind or strong sun; a run is best cooler, around ${u.t(10.0)}, and not muggy; a ride minds the wind most. Walks and rides are by daylight, runs from ${timeOfDay(5 * 60, h24)} to ${timeOfDay(22 * 60, h24)}. The best stretch is the best hour and those either side nearly as good, up to three hours.") }
+                item { Explain(str(R.string.each_hour_of_the_next_day, u.t(18.0), u.t(10.0), timeOfDay(5 * 60, h24), timeOfDay(22 * 60, h24))) }
             }
             Metric.SUN -> {
                 val days = f.days.drop(ti).take(7)
                 item { SunScrub(f, ti, now, h24, sweep) }
-                item { InfoRow("Daylight today", duration(today.daylight)) }
+                item { InfoRow(str(R.string.daylight_today), duration(today.daylight)) }
                 f.days.getOrNull(ti - 1)?.let { y ->
                     val diff = ((today.daylight - y.daylight) / 60).roundToInt()
-                    item { InfoRow("Compared with yesterday", if (diff == 0) "About the same" else "${kotlin.math.abs(diff)} min ${if (diff > 0) "longer" else "shorter"}") }
+                    item { InfoRow(str(R.string.compared_with_yesterday), if (diff == 0) str(R.string.about_the_same) else str(if (diff > 0) R.string.x_min_longer else R.string.x_min_shorter, kotlin.math.abs(diff))) }
                 }
-                item { Heading("This Week") }
+                item { Heading(str(R.string.this_week)) }
                 days.forEach { d -> item { InfoRow(dayLabel(LocalDate.parse(d.date), LocalDate.parse(today.date)), "${if (d.sunrise > 0) clock(d.sunrise, f.zone, h24) else "—"} – ${if (d.sunset > 0) clock(d.sunset, f.zone, h24) else "—"}", duration(d.daylight)) } }
             }
             Metric.MOON -> {
                 val m = moon(now)
                 val today0 = LocalDate.parse(today.date)
                 item { MoonScrub(now, f.zone, today0) }
-                item { InfoRow("Next full moon", dayLabel(m.nextFull, today0)) }
-                item { InfoRow("Next new moon", dayLabel(m.nextNew, today0)) }
-                item { Explain("The moon goes from new to full and back every 29.5 days. Waxing means growing, waning shrinking. The phase is the same for everyone on Earth, worked out from the date, so it needs no connection.") }
+                item { InfoRow(str(R.string.next_full_moon), dayLabel(m.nextFull, today0)) }
+                item { InfoRow(str(R.string.next_new_moon), dayLabel(m.nextNew, today0)) }
+                item { Explain(str(R.string.the_moon_goes_from_new_to)) }
             }
         }
-    }
+    } }
 }
 
 /**
@@ -353,11 +398,11 @@ private fun SunScrub(f: Forecast, ti: Int, now: Long, h24: Boolean, sweep: () ->
     var at by remember { mutableLongStateOf(now) }
     val atNow = kotlin.math.abs(at - now) < 300
     val up = sunProgress(at, today.sunrise, today.sunset) != null
-    Hero(clock(at, f.zone, h24) + if (atNow) " · Now" else "", (if (up) "The sun's up" else "The sun's down") +
-        (if (today.sunrise > 0 && today.sunset > 0) " · sunrise ${clock(today.sunrise, f.zone, h24)}, sunset ${clock(today.sunset, f.zone, h24)}" else "")) {
+    Hero(clock(at, f.zone, h24) + if (atNow) str(R.string.now_2) else "", (if (up) str(R.string.the_sun_s_up) else str(R.string.the_sun_s_down)) +
+        (if (today.sunrise > 0 && today.sunset > 0) str(R.string.sunrise_x_sunset_x, clock(today.sunrise, f.zone, h24), clock(today.sunset, f.zone, h24)) else "")) {
         Column {
             SunArc(f, ti, at, h24, sweep, Modifier.fillMaxWidth().height(210.dp))
-            Scrubber((at - start) / day, { v -> at = start + (v * day).toLong() }, "Midnight", "Midnight", (now - start) / day, state = clock(at, f.zone, h24))
+            Scrubber((at - start) / day, { v -> at = start + (v * day).toLong() }, str(R.string.midnight), str(R.string.midnight), (now - start) / day, state = clock(at, f.zone, h24))
         }
     }
 }
@@ -376,8 +421,8 @@ private fun MoonScrub(now: Long, zone: java.time.ZoneId, today: LocalDate) {
     Column(Modifier.fillMaxWidth().listInset().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         MoonDisc(m.symbolTurn, 180.dp, dark = ui.cs.surfaceContainerHighest)
         Txt(m.name, 26f, ui.cs.onSurface, ui.extrabold, Modifier.padding(top = 16.dp))
-        Txt("${m.illumination}% lit · ${m.age.roundToInt()} days old · " + (if (kotlin.math.abs(days) < 0.02f) "Now" else dayLabel(day, today)), 14f, ui.cs.onSurfaceVariant, ui.semibold)
-        Scrubber((days + 15f) / 30f, { v -> days = v * 30f - 15f }, "2 weeks ago", "In 2 weeks", 0.5f, state = if (kotlin.math.abs(days) < 0.02f) "Now" else dayLabel(day, today))
+        Txt(plural(R.plurals.lit_days_old, m.age.roundToInt(), m.illumination) + (if (kotlin.math.abs(days) < 0.02f) str(R.string.now) else dayLabel(day, today)), 14f, ui.cs.onSurfaceVariant, ui.semibold)
+        Scrubber((days + 15f) / 30f, { v -> days = v * 30f - 15f }, str(R.string.t_2_weeks_ago), str(R.string.in_2_weeks), 0.5f, state = if (kotlin.math.abs(days) < 0.02f) str(R.string.now) else dayLabel(day, today))
     }
 }
 

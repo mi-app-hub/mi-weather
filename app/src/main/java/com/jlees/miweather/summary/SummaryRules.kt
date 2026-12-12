@@ -2,6 +2,10 @@
 // says comes from the forecast it's handed (in the units you use); it's asked to add nothing else.
 package com.jlees.miweather.summary
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import com.jlees.miweather.weather.*
 
 /** The prompt for [p]'s day: today's numbers (in [u]), the outlook, tomorrow's in brief. */
@@ -10,15 +14,15 @@ fun summaryPrompt(p: Place, f: Forecast, now: Long, u: Units, clockOf: (Long) ->
     val d = f.days[ti]; val c = f.current
     val tomorrow = f.days.getOrNull(ti + 1)
     val facts = buildList {
-        add("Now: ${u.t(c.temp)}, ${condition(c.code).label.lowercase()}, feels like ${u.t(c.feels)}")
-        add("Today: high ${u.t(d.hi)}, low ${u.t(d.lo)}, ${d.pop}% chance of rain" + if (d.snow > 0) ", snow ${u.snowAmount(d.snow)}" else "")
-        add("Coming up: " + outlook(f, now, u, clockOf))
-        add("Wind now ${u.windSpeed(c.wind)}, gusts ${u.windSpeed(c.gusts)}")
-        if (uvLevel(d.uvMax).step >= 1) add("UV peaks at ${uvShown(d.uvMax)} (${uvLevel(d.uvMax).label.lowercase()})")
-        tomorrow?.let { add("Tomorrow: high ${u.t(it.hi)}, low ${u.t(it.lo)}, ${condition(it.code).label.lowercase()}, ${it.pop}% chance of rain") }
+        add(str(R.string.now_x_x_feels_like_x, u.t(c.temp), com.jlees.miweather.ui.common.lowerNoun(condition(c.code).label), u.t(c.feels)))
+        add(str(R.string.today_high_x_low_x_x, u.t(d.hi), u.t(d.lo), d.pop) + if (d.snow > 0) str(R.string.snow_x, u.snowAmount(d.snow)) else "")
+        add(str(R.string.coming_up) + outlook(f, now, u, clockOf))
+        add(str(R.string.wind_now_x_gusts_x, u.windSpeed(c.wind), u.windSpeed(c.gusts)))
+        if (uvLevel(d.uvMax).step >= 1) add(str(R.string.uv_peaks_at_x_x, uvShown(d.uvMax), com.jlees.miweather.ui.common.lower(uvLevel(d.uvMax).label)))
+        tomorrow?.let { add(str(R.string.tomorrow_high_x_low_x_x, u.t(it.hi), u.t(it.lo), com.jlees.miweather.ui.common.lowerNoun(condition(it.code).label), it.pop)) }
     }
-    return "You write the summary at the top of a weather app. In two short, friendly sentences, say what today's weather in ${p.name} is like " +
-        "and what to expect, using only these facts, in the same units. No greeting, no advice about clothes, no emoji, no headings.\n" +
+    return str(R.string.you_write_the_summary_at_the, p.name) +
+        str(R.string.and_what_to_expect_using_only) +
         facts.joinToString("\n") { "- $it" }
 }
 

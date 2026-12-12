@@ -1,6 +1,8 @@
 // mi. Weather's dialogs: alerts, confirmations and permission asks, all in mi.'s frame (ModalFrame) and card (DialogCard).
 package com.jlees.miweather.ui
 
+import com.jlees.miweather.R
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
@@ -62,7 +64,7 @@ fun Dialogs(vm: WeatherViewModel) {
     ModalFrame(vm.ask != null, cancel, dismissOnScrim = true) {
         DialogCard(ask.title, actions = {
             if (ask.confirm != null) { DialogAction(ask.cancel) { cancel() }; DialogAction(ask.confirm, ask.destructive) { if (live()) { close(); ask.onConfirm() } } }
-            else DialogAction("Done") { close() }
+            else DialogAction(str(R.string.done)) { close() }
         }) {
             if (ask.message.isNotBlank()) Txt(ask.message, 14f, ui.cs.onSurfaceVariant, ui.regular, lineHeight = 20f)
             ask.below?.let { Box(Modifier.padding(top = if (ask.message.isNotBlank()) 16.dp else 0.dp)) { it(close) } }

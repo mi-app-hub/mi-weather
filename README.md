@@ -24,7 +24,7 @@
 you are: the temperature, what it feels like, and a line about what's coming ("Rain likely from 3 PM"). Below are the
 next 24 hours and 16 days, then a tile for every number (wind, humidity, UV, rain, pressure, visibility, sunrise and
 sunset, the moon, air quality and pollen), and each one opens a page with a chart
-and plain words on what it means. Watch rain move on the radar, and read severe weather alerts in full. Save as many places as you like and swipe between them.
+and plain words on what it means. Watch rain move on the radar, and read severe weather alerts in full. Save as many places as you like, in any order, and swipe between them. Use it in English or one of eight more languages.
 
 **[Download](https://github.com/mi-app-hub/mi-weather/releases/latest)** · [Website & user guide](https://mi-app-hub.github.io/mi-weather/)
 
@@ -34,7 +34,8 @@ and plain words on what it means. Watch rain move on the radar, and read severe 
 - **Radar**: NOAA's radar for the lower 48 every 5 minutes, or RainViewer's worldwide, morphing over a map that works offline, with the storm warnings you choose, across the US or only near you.
 - **Rain arrival**: the radar's own timing, "Rain in about 25 minutes", on the home page and in the Rain Soon notification.
 - **Best Time**: when in the next day is best for a walk, a run or a ride.
-- **A living sky**: clouds, rain, snow, fog, stars and the sun's light behind the home page, and the big temperature dressed for the weather (rain running off it, snow on it, icicles in hard frost). Each can be switched off.
+- **In your language**: Spanish, French, German, Italian, Portuguese (Brazil), Japanese, Chinese (Simplified) and Korean, each a small download chosen in Settings › Language.
+- **A living sky**: clouds, rain, snow, fog, stars and the sun's light behind the home page, and the big temperature dressed for the weather (rain running off it, snow on it, icicles in hard frost), which you can pull and shake. Each can be switched off.
 - **Air quality and pollen**: the index, every pollutant and what it means for you.
 - **Rain at a glance**: while it rains, or when it's due, a block above the next 24 hours says when it starts or stops, how hard and how much.
 - **Alerts**: US warnings and watches, each on a page dressed for what it warns of (a tornado's funnel, a storm's lightning, a flood rising), with a summary, the counties it covers and the statement in full, and optional notifications.

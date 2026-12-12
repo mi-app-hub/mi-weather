@@ -4,6 +4,13 @@
 // fetch again. The explanations here are what make the app self-contained: every number comes with what it means.
 package com.jlees.miweather.weather
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.lower
+import com.jlees.miweather.ui.common.lowerNoun
+import com.jlees.miweather.ui.common.str
+import com.jlees.miweather.ui.common.plural
+
 import com.jlees.miweather.data.DistanceUnit
 import com.jlees.miweather.data.PressureUnit
 import com.jlees.miweather.data.RainUnit
@@ -25,41 +32,41 @@ data class Condition(val label: String, val sky: Sky, val day: String, val night
 }
 
 fun condition(code: Int): Condition = when (code) {
-    0 -> Condition("Clear", Sky.CLEAR, "clear_day", "clear_night")
-    1 -> Condition("Mostly Clear", Sky.CLEAR, "clear_day", "clear_night")
-    2 -> Condition("Partly Cloudy", Sky.PARTLY, "partly_cloudy_day", "partly_cloudy_night")
-    3 -> Condition("Cloudy", Sky.CLOUDY, "cloud", "cloud")
-    45 -> Condition("Fog", Sky.FOG, "foggy", "foggy")
-    48 -> Condition("Freezing Fog", Sky.FOG, "foggy", "foggy")
-    51 -> Condition("Light Drizzle", Sky.DRIZZLE, "rainy_light", "rainy_light")
-    53 -> Condition("Drizzle", Sky.DRIZZLE, "rainy_light", "rainy_light")
-    55 -> Condition("Heavy Drizzle", Sky.DRIZZLE, "rainy", "rainy")
-    56, 57 -> Condition("Freezing Drizzle", Sky.FREEZING, "weather_mix", "weather_mix")
-    61 -> Condition("Light Rain", Sky.RAIN, "rainy_light", "rainy_light")
-    63 -> Condition("Rain", Sky.RAIN, "rainy", "rainy")
-    65 -> Condition("Heavy Rain", Sky.HEAVY_RAIN, "rainy_heavy", "rainy_heavy")
-    66, 67 -> Condition("Freezing Rain", Sky.FREEZING, "weather_mix", "weather_mix")
-    71 -> Condition("Light Snow", Sky.SNOW, "weather_snowy", "weather_snowy")
-    73 -> Condition("Snow", Sky.SNOW, "snowing", "snowing")
-    75 -> Condition("Heavy Snow", Sky.HEAVY_SNOW, "snowing_heavy", "snowing_heavy")
-    77 -> Condition("Snow Grains", Sky.SNOW, "weather_snowy", "weather_snowy")
-    80 -> Condition("Light Showers", Sky.RAIN, "rainy_light", "rainy_light")
-    81 -> Condition("Showers", Sky.RAIN, "rainy", "rainy")
-    82 -> Condition("Heavy Showers", Sky.HEAVY_RAIN, "rainy_heavy", "rainy_heavy")
-    85 -> Condition("Snow Showers", Sky.SNOW, "weather_snowy", "weather_snowy")
-    86 -> Condition("Heavy Snow Showers", Sky.HEAVY_SNOW, "snowing_heavy", "snowing_heavy")
-    95 -> Condition("Thunderstorm", Sky.STORM, "thunderstorm", "thunderstorm")
-    96, 99 -> Condition("Thunderstorm with Hail", Sky.STORM, "weather_hail", "weather_hail")
-    else -> Condition("Unknown", Sky.CLOUDY, "cloud", "cloud")
+    0 -> Condition(str(R.string.clear_2), Sky.CLEAR, "clear_day", "clear_night")
+    1 -> Condition(str(R.string.mostly_clear), Sky.CLEAR, "clear_day", "clear_night")
+    2 -> Condition(str(R.string.partly_cloudy_2), Sky.PARTLY, "partly_cloudy_day", "partly_cloudy_night")
+    3 -> Condition(str(R.string.cloudy), Sky.CLOUDY, "cloud", "cloud")
+    45 -> Condition(str(R.string.fog), Sky.FOG, "foggy", "foggy")
+    48 -> Condition(str(R.string.freezing_fog), Sky.FOG, "foggy", "foggy")
+    51 -> Condition(str(R.string.light_drizzle), Sky.DRIZZLE, "rainy_light", "rainy_light")
+    53 -> Condition(str(R.string.drizzle), Sky.DRIZZLE, "rainy_light", "rainy_light")
+    55 -> Condition(str(R.string.heavy_drizzle), Sky.DRIZZLE, "rainy", "rainy")
+    56, 57 -> Condition(str(R.string.freezing_drizzle), Sky.FREEZING, "weather_mix", "weather_mix")
+    61 -> Condition(str(R.string.light_rain_2), Sky.RAIN, "rainy_light", "rainy_light")
+    63 -> Condition(str(R.string.rain_2), Sky.RAIN, "rainy", "rainy")
+    65 -> Condition(str(R.string.heavy_rain), Sky.HEAVY_RAIN, "rainy_heavy", "rainy_heavy")
+    66, 67 -> Condition(str(R.string.freezing_rain), Sky.FREEZING, "weather_mix", "weather_mix")
+    71 -> Condition(str(R.string.light_snow), Sky.SNOW, "weather_snowy", "weather_snowy")
+    73 -> Condition(str(R.string.snow_2), Sky.SNOW, "snowing", "snowing")
+    75 -> Condition(str(R.string.heavy_snow), Sky.HEAVY_SNOW, "snowing_heavy", "snowing_heavy")
+    77 -> Condition(str(R.string.snow_grains), Sky.SNOW, "weather_snowy", "weather_snowy")
+    80 -> Condition(str(R.string.light_showers), Sky.RAIN, "rainy_light", "rainy_light")
+    81 -> Condition(str(R.string.showers), Sky.RAIN, "rainy", "rainy")
+    82 -> Condition(str(R.string.heavy_showers), Sky.HEAVY_RAIN, "rainy_heavy", "rainy_heavy")
+    85 -> Condition(str(R.string.snow_showers), Sky.SNOW, "weather_snowy", "weather_snowy")
+    86 -> Condition(str(R.string.heavy_snow_showers), Sky.HEAVY_SNOW, "snowing_heavy", "snowing_heavy")
+    95 -> Condition(str(R.string.thunderstorm), Sky.STORM, "thunderstorm", "thunderstorm")
+    96, 99 -> Condition(str(R.string.thunderstorm_with_hail), Sky.STORM, "weather_hail", "weather_hail")
+    else -> Condition(str(R.string.unknown), Sky.CLOUDY, "cloud", "cloud")
 }
 
 /** Whether a code means something falls from the sky, and what to call it in a sentence. */
 fun precipWord(code: Int): String? = when (condition(code).sky) {
-    Sky.SNOW, Sky.HEAVY_SNOW -> "Snow"
-    Sky.FREEZING -> "Freezing rain"
-    Sky.STORM -> "Storms"
-    Sky.DRIZZLE -> "Drizzle"
-    Sky.RAIN, Sky.HEAVY_RAIN -> "Rain"
+    Sky.SNOW, Sky.HEAVY_SNOW -> str(R.string.snow_2)
+    Sky.FREEZING -> str(R.string.freezing_rain_2)
+    Sky.STORM -> str(R.string.storms)
+    Sky.DRIZZLE -> str(R.string.drizzle)
+    Sky.RAIN, Sky.HEAVY_RAIN -> str(R.string.rain_2)
     else -> null
 }
 
@@ -102,22 +109,32 @@ data class Units(val temp: TempUnit, val wind: WindUnit, val rain: RainUnit, val
     fun rainAmount(mm: Double): String {
         val v = rain.of(mm)
         // (the "under" written as the numbers beside it are, in the phone's locale: "<0.1 mm" sat by "0,4 mm")
-        return if (rain == RainUnit.IN) (if (v > 0 && v < 0.01) "<%.2f in".format(0.01) else "%.2f in".format(v)) else (if (v > 0 && v < 0.1) "<%.1f mm".format(0.1) else "%.1f mm".format(v))
+        return if (rain == RainUnit.IN) (if (v > 0 && v < 0.01) str(R.string.t_2f_in_2, 0.01) else str(R.string.t_2f_in, v)) else (if (v > 0 && v < 0.1) str(R.string.t_1f_mm_2, 0.1) else str(R.string.t_1f_mm, v))
     }
     // (as rainAmount: a dusting under what one decimal shows is "<0.1", not "0.0 in")
     fun snowAmount(cm: Double): String {
         val v = if (rain == RainUnit.IN) cm / 2.54 else cm
         val unit = if (rain == RainUnit.IN) "in" else "cm"
-        return if (v > 0 && v < 0.1) "<%.1f $unit".format(0.1) else "%.1f $unit".format(v)
+        val l = com.jlees.miweather.ui.common.Words.locale
+        return if (snowTrace(cm)) "<" + String.format(l, "%.1f", 0.1) + " $unit" else String.format(l, "%.1f", v) + " $unit"
+    }
+    /** Whether [mm] of rain is under what [rainAmount] can show (it writes "<0.01 in" / "<0.1 mm"): a trace. Decided on the value, never by reading the words back. */
+    fun rainTrace(mm: Double) = rain.of(mm).let { v -> v > 0 && v < (if (rain == RainUnit.IN) 0.01 else 0.1) }
+    /** Whether [cm] of snow is under what [snowAmount] can show (a dusting). */
+    fun snowTrace(cm: Double) = (if (rain == RainUnit.IN) cm / 2.54 else cm).let { v -> v > 0 && v < 0.1 }
+    /** The pressure as its number alone, as [press] writes it but without the unit (the radar's map labels its highs and lows so). */
+    fun pressNumber(hpa: Double): String = when (pressure) {
+        PressureUnit.INHG -> String.format(com.jlees.miweather.ui.common.Words.locale, "%.2f", pressure.of(hpa))
+        else -> pressure.of(hpa).roundToInt().toString()
     }
     fun press(hpa: Double) = when (pressure) {
-        PressureUnit.HPA -> "${hpa.roundToInt()} hPa"
-        PressureUnit.INHG -> "%.2f inHg".format(pressure.of(hpa))
-        PressureUnit.MMHG -> "${pressure.of(hpa).roundToInt()} mmHg"
+        PressureUnit.HPA -> str(R.string.x_hpa, hpa.roundToInt())
+        PressureUnit.INHG -> str(R.string.t_2f_inhg, pressure.of(hpa))
+        PressureUnit.MMHG -> str(R.string.x_mmhg, pressure.of(hpa).roundToInt())
     }
     fun dist(m: Double): String {
         val v = distance.of(m)
-        return if (v >= 10) "${v.roundToInt()} ${distance.label}" else "%.1f %s".format(v, distance.label)
+        return if (v >= 10) "${v.roundToInt()} ${distance.label}" else String.format(com.jlees.miweather.ui.common.Words.locale, "%.1f %s", v, distance.label)
     }
 
     companion object {
@@ -148,11 +165,11 @@ fun uvShown(uv: Double): Int = if (uv.isNaN()) 0 else uv.roundToInt()
  * it read "3 · Low", and rounded a half to even, 2.5 read "3 · Low" too (found 2026-12-05).
  */
 fun uvLevel(uv: Double): Level = when (uvShown(uv)) {
-    in Int.MIN_VALUE..2 -> Level("Low", "No protection needed for most people.", 0)
-    in 3..5 -> Level("Moderate", "Wear sunscreen and a hat if you're out for long around midday.", 1)
-    in 6..7 -> Level("High", "Cover up, wear SPF 30+ and seek shade from late morning to mid afternoon.", 2)
-    in 8..10 -> Level("Very High", "Unprotected skin burns quickly. Avoid the midday sun.", 3)
-    else -> Level("Extreme", "Skin can burn in minutes. Stay inside or in shade around midday.", 4)
+    in Int.MIN_VALUE..2 -> Level(str(R.string.low_3), str(R.string.no_protection_needed_for_most_people), 0)
+    in 3..5 -> Level(str(R.string.moderate), str(R.string.wear_sunscreen_and_a_hat_if), 1)
+    in 6..7 -> Level(str(R.string.high_2), str(R.string.cover_up_wear_spf_30_and), 2)
+    in 8..10 -> Level(str(R.string.very_high), str(R.string.unprotected_skin_burns_quickly_avoid_the), 3)
+    else -> Level(str(R.string.extreme), str(R.string.skin_can_burn_in_minutes_stay), 4)
 }
 
 /**
@@ -163,22 +180,22 @@ val UV_EDGES = listOf(0.0, 2.5, 5.5, 7.5, 10.5, 12.5)
 
 /** The US EPA's Air Quality Index. */
 fun usAqiLevel(aqi: Int): Level = when {
-    aqi <= 50 -> Level("Good", "Air quality is satisfactory and poses little or no risk.", 0)
-    aqi <= 100 -> Level("Moderate", "Fine for most. People unusually sensitive to air pollution may want to take it easy outside.", 1)
-    aqi <= 150 -> Level("Unhealthy for Sensitive Groups", "Children, older adults and people with heart or lung conditions should cut back on long or hard exercise outside.", 2)
-    aqi <= 200 -> Level("Unhealthy", "Everyone may begin to feel effects. Sensitive groups should avoid long time outside.", 3)
-    aqi <= 300 -> Level("Very Unhealthy", "A health alert: everyone should limit time outside.", 4)
-    else -> Level("Hazardous", "Health warnings of emergency conditions. Stay inside with windows closed.", 5)
+    aqi <= 50 -> Level(str(R.string.good), str(R.string.air_quality_is_satisfactory_and_poses), 0)
+    aqi <= 100 -> Level(str(R.string.moderate), str(R.string.fine_for_most_people_unusually_sensitive), 1)
+    aqi <= 150 -> Level(str(R.string.unhealthy_for_sensitive_groups), str(R.string.children_older_adults_and_people_with), 2)
+    aqi <= 200 -> Level(str(R.string.unhealthy), str(R.string.everyone_may_begin_to_feel_effects), 3)
+    aqi <= 300 -> Level(str(R.string.very_unhealthy), str(R.string.a_health_alert_everyone_should_limit), 4)
+    else -> Level(str(R.string.hazardous), str(R.string.health_warnings_of_emergency_conditions_stay), 5)
 }
 
 /** The European Environment Agency's Air Quality Index. */
 fun euAqiLevel(aqi: Int): Level = when {
-    aqi <= 20 -> Level("Good", "Enjoy your usual outdoor activities.", 0)
-    aqi <= 40 -> Level("Fair", "Enjoy your usual outdoor activities.", 1)
-    aqi <= 60 -> Level("Moderate", "Consider cutting back on hard outdoor activity if you have symptoms.", 2)
-    aqi <= 80 -> Level("Poor", "Consider cutting back on outdoor activity, especially if you're sensitive.", 3)
-    aqi <= 100 -> Level("Very Poor", "Cut back on outdoor activity. Sensitive groups should avoid it.", 4)
-    else -> Level("Extremely Poor", "Avoid outdoor activity.", 5)
+    aqi <= 20 -> Level(str(R.string.good), str(R.string.enjoy_your_usual_outdoor_activities), 0)
+    aqi <= 40 -> Level(str(R.string.fair), str(R.string.enjoy_your_usual_outdoor_activities), 1)
+    aqi <= 60 -> Level(str(R.string.moderate), str(R.string.consider_cutting_back_on_hard_outdoor), 2)
+    aqi <= 80 -> Level(str(R.string.poor), str(R.string.consider_cutting_back_on_outdoor_activity), 3)
+    aqi <= 100 -> Level(str(R.string.very_poor), str(R.string.cut_back_on_outdoor_activity_sensitive), 4)
+    else -> Level(str(R.string.extremely_poor), str(R.string.avoid_outdoor_activity), 5)
 }
 
 /** Which index a place uses: the EPA's in the US and its territories, the EEA's elsewhere. */
@@ -191,15 +208,15 @@ val US_AND_TERRITORIES = setOf("US", "PR", "GU", "VI", "AS", "MP")
 fun pollenLevel(type: String, grains: Double): Level {
     val (low, moderate, high) = when (type) {
         "Grass" -> Triple(5.0, 20.0, 200.0)
-        "Mugwort", "Ragweed" -> Triple(10.0, 50.0, 500.0)
+        "Mugwort", "Ragweed" -> Triple(10.0, 50.0, 500.0) // (air.json's keys, in English whatever the language)
         else -> Triple(15.0, 90.0, 1500.0) // trees: alder, birch, olive
     }
     return when {
-        grains < 1 -> Level("None", "", 0)
-        grains < low -> Level("Low", "Only the most sensitive notice it.", 1)
-        grains < moderate -> Level("Moderate", "Many people with this allergy have symptoms.", 2)
-        grains < high -> Level("High", "Most people with this allergy have symptoms.", 3)
-        else -> Level("Very High", "Almost everyone with this allergy has symptoms, some severe.", 4)
+        grains < 1 -> Level(str(R.string.none), "", 0)
+        grains < low -> Level(str(R.string.low_3), str(R.string.only_the_most_sensitive_notice_it), 1)
+        grains < moderate -> Level(str(R.string.moderate), str(R.string.many_people_with_this_allergy_have), 2)
+        grains < high -> Level(str(R.string.high_2), str(R.string.most_people_with_this_allergy_have), 3)
+        else -> Level(str(R.string.very_high), str(R.string.almost_everyone_with_this_allergy_has), 4)
     }
 }
 
@@ -207,38 +224,41 @@ fun pollenLevel(type: String, grains: Double): Level {
 fun beaufort(kmh: Double): Pair<Int, String> {
     val limits = listOf(1.0, 6.0, 12.0, 20.0, 29.0, 39.0, 50.0, 62.0, 75.0, 89.0, 103.0, 118.0)
     val words = listOf(
-        "Calm: smoke rises straight up", "Light air: smoke drifts", "Light breeze: leaves rustle, you feel it on your face",
-        "Gentle breeze: leaves and small twigs move", "Moderate breeze: dust and loose paper lift", "Fresh breeze: small trees sway",
-        "Strong breeze: large branches move, umbrellas are hard to use", "Near gale: whole trees move, walking is an effort",
-        "Gale: twigs break off trees", "Strong gale: slight damage to buildings", "Storm: trees uprooted", "Violent storm: widespread damage",
-        "Hurricane force: devastation",
+        str(R.string.calm_smoke_rises_straight_up), str(R.string.light_air_smoke_drifts), str(R.string.light_breeze_leaves_rustle_you_feel),
+        str(R.string.gentle_breeze_leaves_and_small_twigs), str(R.string.moderate_breeze_dust_and_loose_paper), str(R.string.fresh_breeze_small_trees_sway),
+        str(R.string.strong_breeze_large_branches_move_umbrellas), str(R.string.near_gale_whole_trees_move_walking),
+        str(R.string.gale_twigs_break_off_trees), str(R.string.strong_gale_slight_damage_to_buildings), str(R.string.storm_trees_uprooted), str(R.string.violent_storm_widespread_damage),
+        str(R.string.hurricane_force_devastation),
     )
     val n = limits.indexOfFirst { kmh < it }.let { if (it < 0) 12 else it }
     return n to words[n]
 }
 
 /** The 16 points of the compass, for where the wind comes from. */
-fun compass(deg: Int): String = listOf("N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW")[((deg % 360 + 360) % 360 * 16 + 180) / 360 % 16]
+/** Where the wind comes from, as one of 16 points in the app's language ("NNE"; "NNO" in German, "北北東" in Japanese). */
+fun compass(deg: Int): String = str(COMPASS[((deg % 360 + 360) % 360 * 16 + 180) / 360 % 16])
+private val COMPASS = intArrayOf(R.string.compass_n, R.string.compass_nne, R.string.compass_ne, R.string.compass_ene, R.string.compass_e, R.string.compass_ese, R.string.compass_se, R.string.compass_sse,
+    R.string.compass_s, R.string.compass_ssw, R.string.compass_sw, R.string.compass_wsw, R.string.compass_w, R.string.compass_wnw, R.string.compass_nw, R.string.compass_nnw)
 
 /** How the air feels by its dew point (°C): what humidity alone doesn't tell you. */
 fun dewComfort(dewC: Double): String = when {
-    dewC < 10 -> "Dry"
-    dewC < 16 -> "Comfortable"
-    dewC < 19 -> "A little sticky"
-    dewC < 22 -> "Humid"
-    dewC < 24 -> "Oppressive"
-    else -> "Miserable"
+    dewC < 10 -> str(R.string.dry)
+    dewC < 16 -> str(R.string.comfortable)
+    dewC < 19 -> str(R.string.a_little_sticky)
+    dewC < 22 -> str(R.string.humid)
+    dewC < 24 -> str(R.string.oppressive)
+    else -> str(R.string.miserable)
 }
 
 fun visibilityWord(m: Double): String = when {
-    m < 1000 -> "Fog"
-    m < 4000 -> "Poor"
-    m < 10000 -> "Moderate"
-    m < 20000 -> "Good"
-    else -> "Very clear"
+    m < 1000 -> str(R.string.fog)
+    m < 4000 -> str(R.string.poor)
+    m < 10000 -> str(R.string.moderate)
+    m < 20000 -> str(R.string.good)
+    else -> str(R.string.very_clear)
 }
 
-enum class Trend(val label: String, val symbol: String) { RISING("Rising", "trending_up"), FALLING("Falling", "trending_down"), STEADY("Steady", "trending_flat") }
+enum class Trend(@androidx.annotation.StringRes private val labelId: Int, val symbol: String) { RISING(R.string.rising, "trending_up"), FALLING(R.string.falling, "trending_down"), STEADY(R.string.steady, "trending_flat"); val label: String get() = str(labelId) }
 
 /** Pressure over the last three hours: falling usually brings worse weather, rising better. */
 fun pressureTrend(hours: List<Hour>, now: Long): Trend {
@@ -249,9 +269,9 @@ fun pressureTrend(hours: List<Hour>, now: Long): Trend {
 }
 
 fun pressureMeaning(t: Trend) = when (t) {
-    Trend.RISING -> "Rising pressure usually means clearing, settled weather."
-    Trend.FALLING -> "Falling pressure often comes before cloud, wind and rain."
-    Trend.STEADY -> "Steady pressure: little change on the way."
+    Trend.RISING -> str(R.string.rising_pressure_usually_means_clearing_settled)
+    Trend.FALLING -> str(R.string.falling_pressure_often_comes_before_cloud)
+    Trend.STEADY -> str(R.string.steady_pressure_little_change_on_the)
 }
 
 // ---- the moon (no source needed: worked out from the date)
@@ -266,9 +286,9 @@ fun moon(epochSeconds: Long): Moon {
     val age = (((epochSeconds - NEW_MOON_EPOCH) / 86400.0) % SYNODIC + SYNODIC) % SYNODIC
     val illum = ((1 - cos(2 * Math.PI * age / SYNODIC)) / 2 * 100).roundToInt()
     val name = when {
-        age < 1.85 -> "New Moon"; age < 5.54 -> "Waxing Crescent"; age < 9.23 -> "First Quarter"; age < 12.92 -> "Waxing Gibbous"
-        age < 16.61 -> "Full Moon"; age < 20.3 -> "Waning Gibbous"; age < 23.99 -> "Last Quarter"; age < 27.68 -> "Waning Crescent"
-        else -> "New Moon"
+        age < 1.85 -> str(R.string.new_moon); age < 5.54 -> str(R.string.waxing_crescent); age < 9.23 -> str(R.string.first_quarter); age < 12.92 -> str(R.string.waxing_gibbous)
+        age < 16.61 -> str(R.string.full_moon_2); age < 20.3 -> str(R.string.waning_gibbous); age < 23.99 -> str(R.string.last_quarter); age < 27.68 -> str(R.string.waning_crescent)
+        else -> str(R.string.new_moon)
     }
     fun inDays(d: Double) = Instant.ofEpochSecond(epochSeconds + (d * 86400).toLong()).atOffset(ZoneOffset.UTC).toLocalDate()
     val toFull = (SYNODIC / 2 - age + SYNODIC) % SYNODIC
@@ -296,29 +316,29 @@ fun terminatorSide(turn: Float): Int {
 fun outlook(f: Forecast, now: Long, u: Units, clock: (Long) -> String): String {
     // the next 24 hours run into tomorrow: an hour that's tomorrow says so ("from 11 AM tomorrow", not "from 11 AM")
     val today = dateAt(now, f.zone)
-    fun at(t: Long) = clock(t) + if (dateAt(t, f.zone) != today) " tomorrow" else ""
+    fun at(t: Long) = clock(t) + if (dateAt(t, f.zone) != today) str(R.string.tomorrow) else ""
     val next = f.hours.filter { it.time + 3600 > now }.take(24)
     // (the rain block's own rule, [rainSpell], so the line and the block never disagree: "Dry for the next 24 hours" sat
     // over "Rain until about 4:00 PM" while it drizzled, found 2026-12-06)
     rainSpell(f, now, within = 23)?.let { s ->
-        val word = precipWord(s.firstHour.code) ?: if (s.snow) "Snow" else "Rain"
-        val easing = s.ends?.let { ", easing by ${at(it)}" } ?: " for the next several hours"
+        val word = precipWord(s.firstHour.code) ?: if (s.snow) str(R.string.snow_2) else str(R.string.rain_2)
+        val easing = s.ends?.let { str(R.string.easing_by_x, at(it)) } ?: str(R.string.for_the_next_several_hours)
         return when {
             s.falling -> word + easing
-            s.chance < 50 -> "Chance of ${word.lowercase()} around ${at(maxOf(s.starts, now))}" // (a small chance isn't "likely")
-            s.starts <= now -> "$word likely now$easing"
-            else -> "$word likely from ${at(s.starts)}"
+            s.chance < 50 -> str(R.string.chance_of_x_around_x, lowerNoun(word), at(maxOf(s.starts, now))) // (a small chance isn't "likely")
+            s.starts <= now -> str(R.string.x_likely_now_x, word, easing)
+            else -> str(R.string.x_likely_from_x, word, at(s.starts))
         }
     }
     val maybe = next.firstOrNull { it.pop >= 30 }
-    if (maybe != null) return "Chance of ${(precipWord(maybe.code) ?: "rain").lowercase()} around ${at(maybe.time)}"
+    if (maybe != null) return str(R.string.chance_of_x_around_x, lowerNoun(precipWord(maybe.code) ?: str(R.string.rain)), at(maybe.time))
     val ti = todayIndex(f, now)
     val t = f.days.getOrNull(ti); val tm = f.days.getOrNull(ti + 1)
     if (t != null && tm != null) {
         val d = tm.hi - t.hi
-        if (abs(d) >= 3) return "Tomorrow ${if (d > 0) "warmer" else "cooler"}, ${u.tDelta(d)} ${if (d > 0) "up" else "down"}"
+        if (abs(d) >= 3) return str(if (d > 0) R.string.tomorrow_warmer_x else R.string.tomorrow_cooler_x, u.tDelta(d))
     }
-    return "Dry for the next 24 hours"
+    return str(R.string.dry_for_the_next_24_hours)
 }
 
 /** Today vs yesterday's high: "4° warmer than yesterday", or null when within a degree. */
@@ -327,7 +347,7 @@ fun vsYesterday(f: Forecast, now: Long, u: Units): String? {
     if (i < 1) return null
     val d = f.days[i].hi - f.days[i - 1].hi
     if (abs(d) < 1) return null
-    return "${u.tDelta(d)} ${if (d > 0) "warmer" else "cooler"} than yesterday"
+    return str(if (d > 0) R.string.x_warmer_than_yesterday else R.string.x_cooler_than_yesterday, u.tDelta(d))
 }
 
 /** Which of [Forecast.days] is today at the place (they start yesterday), or null when the forecast no longer has it. */
@@ -356,10 +376,10 @@ const val FORECAST_FRESH_MS = 15 * 60_000L
  * MET Norway and the National Weather Service" (MET Norway's data is CC BY 4.0, credited wherever it's shown).
  */
 fun forecastCredit(f: Forecast): String {
-    val names = f.sources.ifEmpty { listOf(OPEN_METEO) }.map { if (it == NWS_NAME) "the $it" else it }
+    val names = f.sources.ifEmpty { listOf(OPEN_METEO) }.map { if (it == NWS_NAME) str(R.string.the_x, it) else it }
     return when (names.size) {
-        1 -> if (names[0] == OPEN_METEO) "Weather data by Open-Meteo.com" else "Weather data by ${names[0]}"
-        else -> "A blend of " + names.dropLast(1).joinToString(", ") + " and " + names.last()
+        1 -> if (names[0] == OPEN_METEO) str(R.string.weather_data_by_open_meteo_com) else str(R.string.weather_data_by_x, names[0])
+        else -> str(R.string.a_blend_of) + names.dropLast(1).joinToString(str(R.string.list_separator)) + str(R.string.and_3) + names.last()
     }
 }
 
@@ -383,7 +403,7 @@ fun severityRank(s: String) = when (s) { "Extreme" -> 0; "Severe" -> 1; "Moderat
  * Which alerts are worth a notification: warnings and watches (Extreme, Severe, Moderate). Minor advisories and ones
  * of unknown severity show in the app but don't buzz the phone.
  */
-fun notifiable(a: WeatherAlert) = a.severity in setOf("Extreme", "Severe", "Moderate")
+fun notifiable(a: WeatherAlert) = a.severity in setOf("Extreme", "Severe", "Moderate") // (NWS's own words, its data: never translated, or no warning sends a notification in another language)
 
 /** Alerts still in force at [now] (an alert past its end, or its expiry when it has none, is let go). */
 fun active(alerts: List<WeatherAlert>, now: Long) = alerts.filter { (it.ends ?: it.expires ?: Long.MAX_VALUE) > now }
@@ -392,10 +412,10 @@ fun active(alerts: List<WeatherAlert>, now: Long) = alerts.filter { (it.ends ?: 
 fun updatedAgo(at: Long, now: Long): String {
     val m = ((now - at) / 60_000).coerceAtLeast(0)
     return when {
-        m < 1 -> "Updated just now"
-        m < 60 -> "Updated $m min ago"
-        m < 48 * 60 -> "Updated ${m / 60} hr ago"
-        else -> "Updated ${m / 1440} days ago"
+        m < 1 -> str(R.string.updated_just_now_2)
+        m < 60 -> str(R.string.updated_x_min_ago, m)
+        m < 48 * 60 -> str(R.string.updated_x_hr_ago, m / 60)
+        else -> plural(R.plurals.updated_days_ago, (m / 1440).toInt())
     }
 }
 
@@ -447,9 +467,9 @@ fun cardRows(full: List<Boolean>): List<List<Int>> {
 fun feelsNote(temp: Double, feels: Double, wind: Double, humidity: Int, isDay: Boolean = true): String {
     val d = feels - temp
     return when {
-        kotlin.math.abs(d) < 1.5 -> "about the same"
-        d < 0 -> if (wind > 15) "wind makes it colder" else "feels colder"
-        else -> if (humidity > 60 || !isDay) "humidity makes it warmer" else "sun makes it warmer"
+        kotlin.math.abs(d) < 1.5 -> str(R.string.about_the_same_2)
+        d < 0 -> if (wind > 15) str(R.string.wind_makes_it_colder) else str(R.string.feels_colder)
+        else -> if (humidity > 60 || !isDay) str(R.string.humidity_makes_it_warmer) else str(R.string.sun_makes_it_warmer)
     }
 }
 
@@ -461,9 +481,8 @@ fun rainNote(hours: List<Hour>, clockOf: (Long) -> String): String? {
     if (hours.isEmpty()) return null
     val wettest = hours.filter { it.pop >= 30 }.maxByOrNull { it.pop }
     return when {
-        wettest != null -> "Most likely around ${clockOf(wettest.time)} (${wettest.pop}%)"
-        hours.size == 1 -> "Dry for the next hour"
-        else -> "Dry for the next ${hours.size} hours"
+        wettest != null -> str(R.string.most_likely_around_x_x, clockOf(wettest.time), wettest.pop)
+        else -> plural(R.plurals.dry_next_hours, hours.size)
     }
 }
 
@@ -498,7 +517,7 @@ fun checkEvery(s: com.jlees.miweather.data.Settings, places: List<Place>, widget
  * first, unnamed: "My Location", no country.
  */
 fun hereNamed(named: Place?, was: Place?, lat: Double, lon: Double): Place =
-    named ?: was?.copy(lat = lat, lon = lon) ?: Place("here", "My Location", lat = lat, lon = lon, here = true)
+    named ?: was?.copy(lat = lat, lon = lon) ?: Place("here", str(R.string.my_location_2), lat = lat, lon = lon, here = true)
 
 /**
  * Whether My Location's new fix [b] is a move from [a]: about 2 km or more either way. Coarse fixes, rounded to 0.01°,
@@ -522,18 +541,22 @@ val CARD_KEYS = listOf("radar", "best", "feels", "wind", "precip", "humidity", "
 val FULL_CARDS = setOf("radar", "best", "precip", "sun")
 
 /** Each card's name and symbol, as Settings › Home Page › Panels lists them. */
+// (string ids: looked up when shown, in the app's language then)
 val CARD_NAMES = mapOf(
-    "radar" to ("Radar" to "radar"), "feels" to ("Feels Like" to "thermostat"), "wind" to ("Wind" to "air"),
-    "precip" to ("Precipitation" to "water_drop"), "humidity" to ("Humidity" to "humidity_percentage"), "uv" to ("UV Index" to "clear_day"),
-    "sun" to ("Sunrise & Sunset" to "wb_twilight"), "pressure" to ("Pressure" to "compress"), "moon" to ("Moon" to "dark_mode"),
-    "visibility" to ("Visibility" to "visibility"), "air" to ("Air Quality" to "masks"), "pollen" to ("Pollen" to "local_florist"),
-    "best" to ("Best Time" to "schedule"),
+    "radar" to (R.string.radar to "radar"), "feels" to (R.string.feels_like to "thermostat"), "wind" to (R.string.wind to "air"),
+    "precip" to (R.string.precipitation to "water_drop"), "humidity" to (R.string.humidity to "humidity_percentage"), "uv" to (R.string.uv_index to "clear_day"),
+    "sun" to (R.string.sunrise_sunset to "wb_twilight"), "pressure" to (R.string.pressure to "compress"), "moon" to (R.string.moon to "dark_mode"),
+    "visibility" to (R.string.visibility to "visibility"), "air" to (R.string.air_quality to "masks"), "pollen" to (R.string.pollen to "local_florist"),
+    "best" to (R.string.best_time to "schedule"),
 )
 
 // ---- Best Time (the user's ask, 2026-12-06): when in the next day to walk, run or bike, from the hourly forecast alone
 
 /** What Best Time finds a time for, and when it may be done: walking and biking by daylight, running from 5 AM to 10 PM. */
-enum class Outing(val label: String, val doing: String) { WALK("Walk", "a walk"), RUN("Run", "a run"), BIKE("Bike", "a ride") }
+enum class Outing(@androidx.annotation.StringRes private val labelId: Int, @androidx.annotation.StringRes private val doingId: Int, val symbol: String) {
+    WALK(R.string.walk, R.string.a_walk, "directions_walk"), RUN(R.string.run, R.string.a_run, "directions_run"), BIKE(R.string.bike, R.string.a_ride, "directions_bike");
+    val label: String get() = str(labelId); val doing: String get() = str(doingId)
+}
 
 /** The score an hour needs to be good for an outing: one line for the page's words, the bars and [bestWindow] alike. */
 const val GOOD_OUTING = 40
@@ -587,6 +610,23 @@ fun bestWindow(o: Outing, hours: List<Hour>, zone: java.time.ZoneId): BestWindow
         if (right && (!left || scores[b + 1]!! >= scores[a - 1]!!)) b++ else a--
     }
     return BestWindow(hours[a].time, hours[b].time + 3600, hours[best.index])
+}
+
+/**
+ * When [w] is, said as a part of the day rather than its hours, for the card (the page gives the hours): "Now" once
+ * it's started, else "This afternoon", "Tomorrow morning" … by the hour it starts at the place ([zone]): morning 5 to
+ * noon, afternoon to 5 PM, evening to 9 PM, then night. The next day's hours only reach tomorrow.
+ */
+fun partOfDayLabel(w: BestWindow, now: Long, zone: java.time.ZoneId): String {
+    if (w.start <= now) return str(R.string.now)
+    val at = java.time.Instant.ofEpochSecond(w.start).atZone(zone)
+    val today = at.toLocalDate() == java.time.Instant.ofEpochSecond(now).atZone(zone).toLocalDate()
+    return str(when (at.hour) {
+        in 5..11 -> if (today) R.string.this_morning else R.string.tomorrow_morning
+        in 12..16 -> if (today) R.string.this_afternoon else R.string.tomorrow_afternoon
+        in 17..20 -> if (today) R.string.this_evening else R.string.tomorrow_evening
+        else -> if (today) R.string.tonight else R.string.tomorrow_night
+    })
 }
 
 /** The cards that show: in [order], those the place has data for ([have]) and not switched off ([hidden]). */
@@ -719,8 +759,8 @@ fun rainSpell(f: Forecast, now: Long, within: Int = 12): RainSpell? {
 
 /** How hard rain or snow falls at [mm] an hour, in everyday words (the usual limits: 2.5 and 7.6 mm an hour). */
 fun rainIntensity(mm: Double, snow: Boolean = false): String =
-    if (snow) when { mm < 1.0 -> "Light"; mm < 2.5 -> "Moderate"; else -> "Heavy" } // (snow by its water: 2 mm an hour is heavy snow)
-    else when { mm < 2.5 -> "Light"; mm < 7.6 -> "Moderate"; else -> "Heavy" }
+    if (snow) when { mm < 1.0 -> str(R.string.rain_light); mm < 2.5 -> str(R.string.rain_moderate); else -> str(R.string.rain_heavy) } // (snow by its water: 2 mm an hour is heavy snow)
+    else when { mm < 2.5 -> str(R.string.rain_light); mm < 7.6 -> str(R.string.rain_moderate); else -> str(R.string.rain_heavy) } // (rain's and snow's own words: a language agrees them with "rain", not with UV or air)
 
 /**
  * The rain block's two lines: when it starts or stops, then how hard, how much and how likely. The radar's own timing
@@ -728,23 +768,23 @@ fun rainIntensity(mm: Double, snow: Boolean = false): String =
  * nothing to say.
  */
 fun rainBlockLines(spell: RainSpell?, arrivalSaid: String?, snowByRadar: Boolean, now: Long, u: Units, clockOf: (Long) -> String): Pair<String, String>? {
-    val what = if (spell?.snow ?: snowByRadar) "Snow" else "Rain"
+    val what = if (spell?.snow ?: snowByRadar) str(R.string.snow_2) else str(R.string.rain_2)
     val head = arrivalSaid ?: when {
         spell == null -> return null
-        spell.falling -> spell.ends?.let { "$what until about ${clockOf(it)}" } ?: "$what for the next day or more"
-        else -> "$what from around ${clockOf(spell.starts)}" + (spell.ends?.let { " until about ${clockOf(it)}" } ?: ", for a day or more")
+        spell.falling -> spell.ends?.let { str(R.string.x_until_about_x, what, clockOf(it)) } ?: str(R.string.x_for_the_next_day_or, what)
+        else -> str(R.string.x_from_around_x, what, clockOf(spell.starts)) + (spell.ends?.let { str(R.string.until_about_x, clockOf(it)) } ?: str(R.string.for_a_day_or_more))
     }
     val detail = spell?.let { s ->
         // (under what the units can show: "just a trace", not "about <0.01 in in all")
-        val amount = if (s.snow) u.snowAmount(s.total * 0.7).let { if (it.startsWith("<")) "just a trace" else "about $it of snow in all" }
-            else u.rainAmount(s.total).let { if (s.total < 0.1 || it.startsWith("<")) "just a trace" else "about $it in all" }
+        val amount = if (s.snow) (if (u.snowTrace(s.total * 0.7)) str(R.string.just_a_trace) else str(R.string.about_x_of_snow_in_all, u.snowAmount(s.total * 0.7)))
+            else if (s.total < 0.1 || u.rainTrace(s.total)) str(R.string.just_a_trace) else str(R.string.about_x_in_all, u.rainAmount(s.total))
         // (falling: how hard now, and later if it gets harder; no chance to give, it's here. Coming: how likely, and how hard)
         if (s.falling) {
             val nowWord = rainIntensity(s.firstHour.precip, s.snow) // (a spell falling now starts with the hour now)
-            val later = s.peak.takeIf { it.time > now && rainIntensity(it.precip, s.snow) != nowWord }?.let { ", ${rainIntensity(it.precip, s.snow).lowercase()} around ${clockOf(it.time)}" }.orEmpty()
-            "$nowWord now$later · $amount"
-        } else "${s.chance}% chance · ${rainIntensity(s.peak.precip, s.snow).lowercase()} at its heaviest, around ${clockOf(s.peak.time)} · $amount"
-    } ?: "Seen on the radar; the forecast didn't expect it"
+            val later = s.peak.takeIf { it.time > now && rainIntensity(it.precip, s.snow) != nowWord }?.let { str(R.string.x_around_x, lower(rainIntensity(it.precip, s.snow)), clockOf(it.time)) }.orEmpty()
+            str(R.string.x_now_x_x, nowWord, later, amount)
+        } else str(R.string.x_chance_x_at_its_heaviest, s.chance, lower(rainIntensity(s.peak.precip, s.snow)), clockOf(s.peak.time), amount)
+    } ?: str(R.string.seen_on_the_radar_the_forecast)
     return head to detail
 }
 
@@ -945,3 +985,35 @@ fun airNoticeDue(aqi: Int, us: Boolean): Boolean = (if (us) usAqiLevel(aqi) else
 fun highPollen(a: Air): List<Pair<String, Level>> =
     a.pollen.entries.map { (type, grains) -> Triple(type, pollenLevel(type, grains), grains) }.filter { it.second.step >= 3 }
         .sortedWith(compareByDescending<Triple<String, Level, Double>> { it.second.step }.thenByDescending { it.third }).map { it.first to it.second }
+
+/**
+ * A pollen's name as shown, in the app's language. Its type stays in English where it's data (Air.pollen's keys, a saved
+ * format, and what [pollenLevel] matches on); only what's shown is translated.
+ */
+fun pollenName(type: String): String = when (type) {
+    "Alder" -> str(R.string.alder)
+    "Birch" -> str(R.string.birch)
+    "Olive" -> str(R.string.olive)
+    "Grass" -> str(R.string.grass)
+    "Mugwort" -> str(R.string.mugwort)
+    "Ragweed" -> str(R.string.ragweed)
+    else -> type
+}
+
+/** NWS's severity, urgency and certainty words as shown, in the app's language (the feed's own stay as sent: matched on). */
+fun nwsWord(word: String): String = when (word) {
+    "Extreme" -> str(R.string.nws_extreme)
+    "Severe" -> str(R.string.nws_severe)
+    "Moderate" -> str(R.string.nws_moderate)
+    "Minor" -> str(R.string.nws_minor)
+    "Immediate" -> str(R.string.nws_immediate)
+    "Expected" -> str(R.string.nws_expected)
+    "Future" -> str(R.string.nws_future)
+    "Past" -> str(R.string.nws_past)
+    "Observed" -> str(R.string.nws_observed)
+    "Likely" -> str(R.string.nws_likely)
+    "Possible" -> str(R.string.nws_possible)
+    "Unlikely" -> str(R.string.nws_unlikely)
+    "Unknown" -> str(R.string.nws_unknown)
+    else -> word
+}

@@ -3,6 +3,8 @@
 // from the bottom; holding it widens it from its centre into the place search. ⋮ opens a panel growing from it.
 package com.jlees.miweather.home
 
+import com.jlees.miweather.R
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
@@ -103,7 +105,7 @@ fun BoxScope.HomePill(vm: WeatherViewModel, navDp: Float, imeDp: () -> Float, dr
         contentAlignment = Alignment.Center,
     ) {
         Slot(!searching, Modifier.align(Alignment.CenterStart), EDGE_IN, EDGE_OUT) {
-            EdgeButton("location_on", "Places") { menu = false; vm.open(Page.Places) }
+            EdgeButton("location_on", str(R.string.places)) { menu = false; vm.open(Page.Places) }
         }
         // a Box rather than a Surface: its shape, shadow and colour sit outside the size animation, so the Pill stays
         // round at every width while it grows into the search field
@@ -133,7 +135,7 @@ fun BoxScope.HomePill(vm: WeatherViewModel, navDp: Float, imeDp: () -> Float, dr
                     },
                     onTap = null,
                 )
-                .semantics { customActions = listOf(CustomAccessibilityAction("Search places") { search(); true }) } // the long press, for screen readers
+                .semantics { customActions = listOf(CustomAccessibilityAction(str(R.string.search_places)) { search(); true }) } // the long press, for screen readers
                 .shadow(6.dp, CircleShape).background(ui.cs.surfaceContainerHigh, CircleShape)
                 // grows from its middle: both edges move out to the field's width (and back), the buttons staying put
                 .animateContentSize(Motion.noBounce(), alignment = Alignment.Center)
@@ -145,9 +147,9 @@ fun BoxScope.HomePill(vm: WeatherViewModel, navDp: Float, imeDp: () -> Float, dr
                 var hadFocus by remember { mutableStateOf(false) }
                 Box(Modifier.fillMaxWidth().height(68.dp).padding(horizontal = 10.dp).graphicsLayer { translationX = shake.dp.toPx() }, contentAlignment = Alignment.Center) {
                     SheetSearchField(
-                        vm.query, { vm.search(it) }, placeholder = "Search places", autoFocus = true,
+                        vm.query, { vm.search(it) }, placeholder = str(R.string.search_places), autoFocus = true,
                         onFocus = { if (it) hadFocus = true else if (hadFocus && vm.query.isBlank()) vm.searchOpenedOnHome = false },
-                        trailing = { IconButton(onClick = ::endSearch) { Sym("close", 22f, ui.cs.onSurfaceVariant, label = "Close search") } },
+                        trailing = { IconButton(onClick = ::endSearch) { Sym("close", 22f, ui.cs.onSurfaceVariant, label = str(R.string.close_search)) } },
                     )
                 }
             }
@@ -162,7 +164,7 @@ fun BoxScope.HomePill(vm: WeatherViewModel, navDp: Float, imeDp: () -> Float, dr
             }
         }
         Slot(!searching, Modifier.align(Alignment.CenterEnd), EDGE_IN, EDGE_OUT) {
-            EdgeButton("settings", "Settings") { menu = false; vm.sheet = Sheet.SETTINGS }
+            EdgeButton("settings", str(R.string.settings)) { menu = false; vm.sheet = Sheet.SETTINGS }
         }
     }
 }
@@ -182,16 +184,16 @@ fun MainBarButtons(onRadar: () -> Unit, onAdd: () -> Unit, onMenu: () -> Unit, m
     val pressNew = remember { MutableInteractionSource() }
     val pressMenu = remember { MutableInteractionSource() }
     Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onRadar, Modifier.padding(horizontal = 4.dp).size(52.dp).pressScale(pressRadar), interactionSource = pressRadar) { Sym("radar", 24f, ui.cs.onSurface, label = "Radar") }
+        IconButton(onClick = onRadar, Modifier.padding(horizontal = 4.dp).size(52.dp).pressScale(pressRadar), interactionSource = pressRadar) { Sym("radar", 24f, ui.cs.onSurface, label = str(R.string.radar)) }
         FilledIconButton(
             onClick = onAdd, modifier = Modifier.size(56.dp).pressScale(pressNew), interactionSource = pressNew,
             // shaped by the Corners setting, as everything rounded is: a circle at Round, a rounded square at Soft
             shape = RoundedCornerShape(ui.radius.dp),
             // the main action in the accent itself (mainAction: the seed as picked), so it stands out in every theme
             colors = IconButtonDefaults.filledIconButtonColors(containerColor = ui.mainAction, contentColor = ui.onMainAction),
-        ) { Sym("add", 30f, ui.onMainAction, label = "Add place") }
+        ) { Sym("add", 30f, ui.onMainAction, label = str(R.string.add_place_lower)) }
         IconButton(onClick = onMenu, menuModifier.padding(horizontal = 4.dp).size(52.dp).pressScale(pressMenu), interactionSource = pressMenu) {
-            Sym(if (menuOpen) "close" else "more_vert", 24f, ui.cs.onSurface, label = if (menuOpen) "Close menu" else "Menu")
+            Sym(if (menuOpen) "close" else "more_vert", 24f, ui.cs.onSurface, label = if (menuOpen) str(R.string.close_menu) else str(R.string.menu))
         }
     }
 }
@@ -200,13 +202,13 @@ fun MainBarButtons(onRadar: () -> Unit, onAdd: () -> Unit, onMenu: () -> Unit, m
 @Composable
 private fun ColumnScope.HomeMenu(vm: WeatherViewModel, close: () -> Unit) {
     val askLocation = LocalLocationAsk.current
-    SectionHeader(null, "Places")
+    SectionHeader(null, str(R.string.places))
     val here = vm.places[com.jlees.miweather.location.Locate.ID]
-    Box(Modifier.segment(0, 4)) { Item("location_on", "Your Places", null, onClick = { close(); vm.open(Page.Places) }) }
-    Box(Modifier.segment(1, 4)) { Item("add_location_alt", "Add a Place", null, onClick = { close(); vm.open(Page.AddPlace, up = true) }) }
-    Box(Modifier.segment(2, 4)) { Item("sync", "Refresh All", null, onClick = { close(); vm.refreshAll() }) }
+    Box(Modifier.segment(0, 4)) { Item("location_on", str(R.string.your_places), null, onClick = { close(); vm.open(Page.Places) }) }
+    Box(Modifier.segment(1, 4)) { Item("add_location_alt", str(R.string.add_a_place), null, onClick = { close(); vm.open(Page.AddPlace, up = true) }) }
+    Box(Modifier.segment(2, 4)) { Item("sync", str(R.string.refresh_all), null, onClick = { close(); vm.refreshAll() }) }
     Box(Modifier.segment(3, 4)) {
-        Item("my_location", if (here == null) "Use My Location" else "Update My Location", null, onClick = { close(); askLocation() })
+        Item("my_location", if (here == null) str(R.string.use_my_location) else str(R.string.update_my_location), null, onClick = { close(); askLocation() })
     }
 }
 

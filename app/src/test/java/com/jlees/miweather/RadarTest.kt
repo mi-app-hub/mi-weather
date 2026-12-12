@@ -317,17 +317,32 @@ class RadarTest {
         // the same NEXRAD times as Smooth's: one timeline in both styles
         assertEquals(13, usNow + 1); assertTrue(us[0].url(6, 10, 25).contains("USCOMP-N0Q"))
         assertEquals(smoothTimeline(emptyList(), latest to run).first.take(13), us.take(13).map { it.time })
-        assertTrue("HRRR's own pictures ahead, rain and snow together", us.last().url(5, 8, 12).let { it.contains("REFP") && '#' !in it })
+        assertTrue("HRRR's own pictures ahead, rain and snow together", us.last().url(5, 8, 12).let { it.contains("REFP") && it.endsWith("#refp") })
         assertEquals("NEXRAD's 256-pixel tiles at the map's own zoom", 6, us[0].z(6))
         assertTrue("nothing of RainViewer's with NOAA", us.none { f -> f.url(5, 8, 12).startsWith("rv/") })
         // NEXRAD: index i is i / 2 - 32 dBZ (index 160, orange, is 48); HRRR: rain step 13 about 31.5, snow step 4 about 9
         assertEquals(48f, n0qDbz(0xFFFF8F00.toInt())!!, 0f); assertNull(n0qDbz(0))
         assertEquals(0 to 31.5f, refpReading(0xFF117B38.toInt())); assertEquals(1 to 9f, refpReading(0xFF66B3CC.toInt()))
-        assertEquals(0.toByte(), refpStrengths(intArrayOf(0xFF66B3CC.toInt()), snow = false)[0])
-        assertTrue((refpStrengths(intArrayOf(0xFF66B3CC.toInt()), snow = true)[0].toInt() and 0xFF) > 0)
+        val snow19 = 0xFF000000.toInt() or 0x0080AA // (snow step 8, about 19 dBZ)
+        assertEquals(0.toByte(), refpStrengths(intArrayOf(snow19), snow = false)[0])
+        assertTrue((refpStrengths(intArrayOf(snow19), snow = true)[0].toInt() and 0xFF) > 0)
         // one precipitation layer (snow null): rain and snow alike, each on its own scale
-        val both = refpStrengths(intArrayOf(0xFF117B38.toInt(), 0xFF66B3CC.toInt()), snow = null)
+        val both = refpStrengths(intArrayOf(0xFF117B38.toInt(), snow19), snow = null)
         assertTrue(both.all { (it.toInt() and 0xFF) > 0 })
+    }
+
+    @Test fun noaasFaintReturnsAreClearSky() {
+        // a dry day's clouds and clutter (under 15 dBZ) aren't rain, in Smooth's strengths, Original's pictures and the
+        // forecast alike: they made spots all over a dry Ohio (the user's report, 2026-12-09)
+        val px = intArrayOf(0xFF000000.toInt() or 0xD2D4B4, 0xFF000000.toInt() or 0x4361A2, 0xFF000000.toInt() or 0x4BD690) // (-10, 10, 20 dBZ)
+        val s = n0qStrengths(px)
+        assertEquals(0.toByte(), s[0]); assertEquals(0.toByte(), s[1]); assertTrue((s[2].toInt() and 0xFF) > 0)
+        dropUnderFloor(px, refp = false)
+        assertEquals(0, px[0]); assertEquals(0, px[1]); assertTrue(px[2] != 0)
+        // HRRR: a 9 dBZ snow step is taken out too, a 31.5 dBZ rain step kept
+        assertEquals(0.toByte(), refpStrengths(intArrayOf(0xFF66B3CC.toInt()), snow = null)[0])
+        val f = intArrayOf(0xFF66B3CC.toInt(), 0xFF117B38.toInt()); dropUnderFloor(f, refp = true)
+        assertEquals(0, f[0]); assertTrue(f[1] != 0)
     }
 
     @Test fun smoothsTimelineIsKnownBeforeAnythingsRead() {
@@ -564,7 +579,7 @@ class RadarTest {
             val (orig, now) = originalFrames(emptyList(), latest to run, snow = false)
             val plan = com.jlees.miweather.radar.usFrames(latest, run, smoothLevel(zi.toFloat(), true))!!
             fun smoothUrl(i: Int) = plan.frames[i].layers.firstOrNull()?.let { l -> l.url(l.z, 1, 2) }
-            fun origUrl(i: Int) = orig[i].let { it.url(it.z(zi), 1, 2) }
+            fun origUrl(i: Int) = orig[i].let { it.url(it.z(zi), 1, 2).substringBefore('#') } // (the same picture; Original's marked to drop what's under the floor when it arrives)
             assertEquals("the newest radar at zoom $zi", smoothUrl(plan.now), origUrl(now))
             // the first forecast picture ahead of the carried-on hour (HRRR's alone)
             val k = plan.frames.indexOfFirst { it.carried == 0f && it.layers.isNotEmpty() }

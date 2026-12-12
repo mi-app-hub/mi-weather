@@ -2,7 +2,12 @@
 // own sections from these (e.g. ui/settings/RadarSettings.kt), so Settings itself only arranges them.
 package com.jlees.miweather.ui.settings
 
+import com.jlees.miweather.R
 import com.jlees.miweather.data.Choice
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.toggleable
@@ -46,7 +51,12 @@ internal fun placeRows(rows: List<SettingsRow>): List<PlacedRow> {
     return out
 }
 /** A section: its own page from the main list ([summary] says what's in it). */
-class SettingsSection(val id: String, val title: String, val icon: String, val summary: String, val rows: List<SettingsRow>)
+/**
+ * A section of Settings: a row on the main page opening a page of its own [rows]. [searchInside]: for a section that's a
+ * long list of like things (Language), what the search Pill says while it's open ("Search languages"): the search then
+ * looks through this section's rows by name, where in any other section it goes back to searching every setting.
+ */
+class SettingsSection(val id: String, val title: String, val icon: String, val summary: String, val rows: List<SettingsRow>, val searchInside: String? = null)
 
 // ---------------------------------------------------------------- row building blocks
 
@@ -115,7 +125,8 @@ fun SliderItem(icon: String, title: String, subtitle: String?, value: Float, min
         below = {
             val state = rememberSliderState(value, Math.round((max - min) / 0.1f) - 1, trackRange = min..max)
             state.value = value // follows the setting (a reset, a restore)
-            Slider(state, onValueChange = { onChange(Math.round(it * 10f) / 10f) })
+            // (named, and its size said as shown: TalkBack read the track's own place, "50 percent" for 100%)
+            Slider(state, modifier = Modifier.semantics { contentDescription = title; stateDescription = "${Math.round(value * 100)}%" }, onValueChange = { onChange(Math.round(it * 10f) / 10f) })
         },
     )
 }
@@ -126,12 +137,16 @@ fun ExpandItem(icon: String, title: String, subtitle: String?, value: String?, d
     val ui = LocalUi.current
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().animateContentSize()) {
-        Item(icon, title, subtitle, danger = danger, onClick = { open = !open }, trailing = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (value != null) Txt(value, 14f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.padding(end = 4.dp))
-                Chevron(open, 22f, ui.cs.onSurfaceVariant)
-            }
-        })
+        // (TalkBack says whether it's open, and "double tap to expand": it heard only a button)
+        Box(Modifier.clickable(interactionSource = null, indication = androidx.compose.material3.ripple(), onClickLabel = str(if (open) R.string.action_collapse else R.string.action_expand)) { open = !open }
+            .semantics { stateDescription = str(if (open) R.string.state_expanded else R.string.state_collapsed) }) {
+            Item(icon, title, subtitle, danger = danger, trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (value != null) Txt(value, 14f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.padding(end = 4.dp))
+                    Chevron(open, 22f, ui.cs.onSurfaceVariant)
+                }
+            })
+        }
         if (open) Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) { options { open = false } }
     }
 }

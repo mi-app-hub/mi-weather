@@ -3,11 +3,15 @@
 // weighs them (OpenMeteoUse.kt). Services without a published limit (fair use) show their count alone.
 package com.jlees.miweather.weather
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 /** A service the app talks to, how much of its limit is used ([share], 0 … 1; null: no set limit), and in words (equal when unchanged, so a ring redraws only when it moves). */
-data class ApiUse(val name: String, val share: Float?, val used: String, val about: String) {
-    /** What the ring shows, said plainly: a share of a limit, or (no set limit) how many requests this phone has made. */
-    val meaning: String get() = if (share == null) "The number in the ring, ${used.substringBefore(' ')}, is how many requests this phone has made to $name in the last 24 hours (counted since the app last started). It has no set limit, so there's no share of one to show."
-        else "The ring is how much of $name's limit is in use: $used (${(share * 100).toInt()}%)."
+data class ApiUse(val name: String, val share: Float?, val used: String, val about: String, val count: Int = 0) {
+    /** What the ring shows, said plainly: a share of a limit, or (no set limit, [count]) how many requests this phone has made. */
+    val meaning: String get() = if (share == null) str(R.string.the_number_in_the_ring_x, count, name)
+        else str(R.string.the_ring_is_how_much_of, name, used, (share * 100).toInt())
 }
 
 object ApiUses {
@@ -16,12 +20,12 @@ object ApiUses {
     /** The service a host belongs to, as the rings name it (null: not one of the weather or map services). */
     fun serviceOf(host: String): String? = when {
         "open-meteo.com" in host -> OPEN_METEO
-        "rainviewer.com" in host -> "RainViewer"
+        "rainviewer.com" in host -> RAINVIEWER
         host == "api.met.no" -> MET_NORWAY
         host == "api.weather.gov" -> NWS_NAME
         "mesonet" in host && "iastate.edu" in host -> IOWA_STATE
         host == Gfs.HOST -> NOAA_GFS
-        host == "api.github.com" -> "GitHub"
+        host == "api.github.com" -> GITHUB
         else -> null
     }
 
@@ -47,60 +51,63 @@ object ApiUses {
 
     fun openMeteo() = ApiUse(
         OPEN_METEO, OpenMeteoUse.share(),
-        "${"%,d".format(OpenMeteoUse.used(OpenMeteoUse.DAY_MS).toInt())} of ${"%,d".format(OpenMeteoUse.PER_DAY)} in 24 hours",
-        "The forecast, air quality and place search come from Open-Meteo, which lets each network (your Wi-Fi, or your phone's mobile " +
-            "data) make 10,000 calls a day, 5,000 an hour and 600 a minute, counting big requests as several. The ring shows the most of " +
-            "those this phone has used. A forecast refresh counts about 5.5, and the app refreshes at most every 15 minutes. Other phones " +
-            "on the same network count too, and this phone can't see them.",
+        str(R.string.x_of_x_in_24_hours, String.format(com.jlees.miweather.ui.common.Words.locale, "%,d", OpenMeteoUse.used(OpenMeteoUse.DAY_MS).toInt()), String.format(com.jlees.miweather.ui.common.Words.locale, "%,d", OpenMeteoUse.PER_DAY)),
+        str(R.string.the_forecast_air_quality_and_place) +
+            str(R.string.data_make_10_000_calls_a) +
+            str(R.string.those_this_phone_has_used_a) +
+            str(R.string.on_the_same_network_count_too),
     )
 
     fun rainViewer(): ApiUse {
-        val n = count("RainViewer", 60_000)
+        val n = count(RAINVIEWER, 60_000)
         return ApiUse(
-            "RainViewer", (n / Http.PER_MINUTE.toFloat()).coerceAtMost(1f), "$n of ${Http.PER_MINUTE} this minute",
-            "With Settings › Radar › Source set to RainViewer, the radar's pictures, worldwide, come from RainViewer, which lets each network ask for 100 a minute. The radar keeps itself to 90, so " +
-                "it's never blocked, and the ring shows how much of those 90 this minute has used. When it's full, the radar waits for the " +
-                "minute to roll over: new places can take a little longer to fill in. Places you've looked at before come from your phone.",
+            RAINVIEWER, (n / Http.PER_MINUTE.toFloat()).coerceAtMost(1f), str(R.string.x_of_x_this_minute, n, Http.PER_MINUTE),
+            str(R.string.with_settings_radar_source_set_to) +
+                str(R.string.it_s_never_blocked_and_the) +
+                str(R.string.minute_to_roll_over_new_places),
         )
     }
 
     fun metNorway() = ApiUse(
-        MET_NORWAY, null, "${count(MET_NORWAY, OpenMeteoUse.DAY_MS)} in 24 hours",
-        "Blend averages in MET Norway's forecast, and it stands in when Open-Meteo can't be had. It has no set daily limit; its terms ask " +
-            "apps to keep each forecast at least 3 hours outside the Nordic countries, which the app does, so each place asks at most 8 times a day.",
+        MET_NORWAY, null, str(R.string.x_in_24_hours, count(MET_NORWAY, OpenMeteoUse.DAY_MS)), count = count(MET_NORWAY, OpenMeteoUse.DAY_MS), about =
+        str(R.string.blend_averages_in_met_norway_s) +
+            str(R.string.apps_to_keep_each_forecast_at),
     )
 
     fun nws() = ApiUse(
-        NWS_NAME, null, "${count(NWS_NAME, OpenMeteoUse.DAY_MS)} in 24 hours",
-        "US alerts, and with Blend the US hourly forecast, come from the National Weather Service. It has no set limit (fair use); the " +
-            "app asks for alerts at most every 10 minutes and the forecast at most hourly, for US places only, and for the radar's " +
-            "storm warnings at most every 2 minutes while it's open over the US.",
+        NWS_NAME, null, str(R.string.x_in_24_hours, count(NWS_NAME, OpenMeteoUse.DAY_MS)), count = count(NWS_NAME, OpenMeteoUse.DAY_MS), about =
+        str(R.string.us_alerts_and_with_blend_the) +
+            str(R.string.app_asks_for_alerts_at_most) +
+            str(R.string.storm_warnings_at_most_every_2),
     )
 
     fun iowaState() = ApiUse(
-        IOWA_STATE, null, "${count(IOWA_STATE, OpenMeteoUse.DAY_MS)} in 24 hours",
-        "The radar's pictures (Settings › Radar › Source › NOAA, the default) come from Iowa State University's Iowa Environmental " +
-            "Mesonet: NOAA's NEXRAD radar and HRRR forecast for the lower 48 states. It has no set limit, but it's a university's server " +
-            "and asks apps to be gentle, so the radar asks only for what's on screen, and nothing outside the lower 48. Rain Arrival and " +
-            "Rain Soon read the same pictures round a place, only when its forecast already expects rain or snow.",
+        IOWA_STATE, null, str(R.string.x_in_24_hours, count(IOWA_STATE, OpenMeteoUse.DAY_MS)), count = count(IOWA_STATE, OpenMeteoUse.DAY_MS), about =
+        str(R.string.the_radar_s_pictures_settings_radar) +
+            str(R.string.mesonet_noaa_s_nexrad_radar_and) +
+            str(R.string.and_asks_apps_to_be_gentle) +
+            str(R.string.rain_soon_read_the_same_pictures),
     )
 
     fun gitHub(): ApiUse {
-        val n = count("GitHub", OpenMeteoUse.HOUR_MS)
+        val n = count(GITHUB, OpenMeteoUse.HOUR_MS)
         return ApiUse(
-            "GitHub", (n / 60f).coerceAtMost(1f), "$n of 60 this hour",
-            "Checking for a newer version of mi. Weather asks GitHub, which allows 60 requests an hour per network without an account. " +
-                "The app checks at most every 12 hours, and when you tap Check for Updates.",
+            GITHUB, (n / 60f).coerceAtMost(1f), str(R.string.x_of_60_this_hour, n),
+            str(R.string.checking_for_a_newer_version_of) +
+                str(R.string.the_app_checks_at_most_every),
         )
     }
 
     const val IOWA_STATE = "Iowa State (NOAA)"
+    // (names, the same in every language, and the keys the counts are kept by: a translated key restarted the count)
+    const val RAINVIEWER = "RainViewer"
+    const val GITHUB = "GitHub"
     const val NOAA_GFS = "NOAA GFS"
 
     fun noaaGfs() = ApiUse(
-        NOAA_GFS, null, "${count(NOAA_GFS, OpenMeteoUse.DAY_MS)} in 24 hours",
-        "The radar's forecast maps (wind, temperature, pressure) come from NOAA's GFS forecast, which NOAA " +
-            "publishes on Amazon's open data, free, with no set limit. Each 3 hours of a map is the whole world's in a small piece or two, " +
-            "so moving the map around asks for nothing more.",
+        NOAA_GFS, null, str(R.string.x_in_24_hours, count(NOAA_GFS, OpenMeteoUse.DAY_MS)), count = count(NOAA_GFS, OpenMeteoUse.DAY_MS), about =
+        str(R.string.the_radar_s_forecast_maps_wind) +
+            str(R.string.publishes_on_amazon_s_open_data) +
+            str(R.string.so_moving_the_map_around_asks),
     )
 }

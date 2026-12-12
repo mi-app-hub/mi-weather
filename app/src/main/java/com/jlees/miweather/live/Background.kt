@@ -8,6 +8,8 @@
 // Android allows exact alarms, else within the hour Android picks), which fetches My Location and posts the day ahead.
 package com.jlees.miweather.live
 
+import com.jlees.miweather.ui.common.str
+
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.app.job.JobInfo
@@ -147,7 +149,7 @@ object Background {
         if (s.uvNotice) f.days.getOrNull(todayIndex(f, now))?.takeIf { it.date == today.toString() && uvNoticeDue(it) }?.let { day ->
             if (once(ctx, "uv:${p.id}:$today")) {
                 val lv = uvLevel(day.uvMax)
-                Notify.notice(ctx, Notify.UV, "uv", p, "UV ${lv.label.lowercase()} today", "Up to ${uvShown(day.uvMax)} around midday. ${lv.advice}", R.drawable.sym_clear_day)
+                Notify.notice(ctx, Notify.UV, "uv", p, str(R.string.uv_x_today, com.jlees.miweather.ui.common.lower(lv.label)), str(R.string.up_to_x_around_midday_x, uvShown(day.uvMax), lv.advice), R.drawable.sym_clear_day)
             }
         }
         val air = store.air[p.id] ?: return
@@ -155,15 +157,15 @@ object Background {
         if (s.airNotice) worstAqiToday(air, us, now, zone)?.takeIf { airNoticeDue(it, us) }?.let { aqi ->
             if (once(ctx, "air:${p.id}:$today")) {
                 val lv = if (us) usAqiLevel(aqi) else euAqiLevel(aqi)
-                Notify.notice(ctx, Notify.AIR, "air", p, "Air ${lv.label.lowercase()} today", "Up to $aqi (${if (us) "US" else "European"} AQI). ${lv.advice}", R.drawable.sym_masks)
+                Notify.notice(ctx, Notify.AIR, "air", p, str(R.string.air_x_today, com.jlees.miweather.ui.common.lower(lv.label)), str(R.string.up_to_x_aqi_x, aqi, str(if (us) R.string.us_aqi_name else R.string.european_aqi_name), lv.advice), R.drawable.sym_masks)
             }
         }
         if (s.pollenNotice) highPollen(air).takeIf { it.isNotEmpty() }?.let { high ->
             if (once(ctx, "pollen:${p.id}:$today")) {
                 val (type, lv) = high.first()
-                val others = high.drop(1).map { it.first.lowercase() }
-                Notify.notice(ctx, Notify.POLLEN, "pollen", p, "$type pollen ${lv.label.lowercase()}",
-                    (if (others.isEmpty()) "" else "Also ${others.joinToString(" and ")}. ") + lv.advice, R.drawable.sym_local_florist)
+                val others = high.drop(1).map { com.jlees.miweather.ui.common.lowerNoun(pollenName(it.first)) }
+                Notify.notice(ctx, Notify.POLLEN, "pollen", p, str(R.string.x_pollen_x, pollenName(type), com.jlees.miweather.ui.common.lower(lv.label)),
+                    (if (others.isEmpty()) "" else str(R.string.also_x, others.reduce { a, b -> str(R.string.x_and_x, a, b) })) + lv.advice, R.drawable.sym_local_florist)
             }
         }
     }
@@ -210,7 +212,7 @@ object Background {
         val day = f.days[todayOrNull(f, now) ?: return]
         val h24 = android.text.format.DateFormat.is24HourFormat(ctx)
         val title = "${u.t(day.hi)} / ${u.t(day.lo)} · ${condition(day.code).label}"
-        val text = outlook(f, now, u) { clock(it, f.zone, h24) } + (if (uvLevel(day.uvMax).step >= 2) ". UV ${uvLevel(day.uvMax).label.lowercase()} around midday" else "")
+        val text = outlook(f, now, u) { clock(it, f.zone, h24) } + (if (uvLevel(day.uvMax).step >= 2) str(R.string.uv_x_around_midday, com.jlees.miweather.ui.common.lower(uvLevel(day.uvMax).label)) else "")
         val icon = com.jlees.miweather.ui.common.SymbolRes[condition(day.code).day] ?: R.drawable.sym_partly_cloudy_day
         Notify.daily(ctx, p, title, text, icon)
         Widgets.updateAll(ctx)

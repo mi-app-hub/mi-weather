@@ -1,5 +1,7 @@
 package com.jlees.miweather.ui.common
 
+import com.jlees.miweather.R
+
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.animation.AnimatedVisibility
@@ -35,11 +37,25 @@ import kotlinx.coroutines.delay
  * ("View"), something just done and where to go next; or, with no action, just a notice ("Link copied"). [ok]: a success
  * (it gets a check) rather than a problem. [ms]: how long it stays (else the bar's own time).
  */
-class Undo(val message: String, val action: String? = "Undo", val ok: Boolean = action != "Undo", val ms: Long? = null, val undo: () -> Unit = {})
+class Undo(val message: String, val action: String? = str(R.string.undo), val ok: Boolean = action != str(R.string.undo), val ms: Long? = null, val undo: () -> Unit = {})
 
 /** mi's notices ("Link copied", "Added to favorites"): one at a time, in the pill App shows above the Pill. */
 object Notices {
-    var current by mutableStateOf<Undo?>(null)
+    private var showing by mutableStateOf<Undo?>(null)
+    /** Notices that came while one with an action (Undo, Try Again) was up: shown in turn once it ends. */
+    private val waiting = ArrayDeque<Undo>()
+    /**
+     * The notice up now. Set, it shows at once, unless one with an action is up: then it waits its turn (a Try Again or
+     * an "Added · Undo" took a removed place's Undo away, and the place was gone for good). Set to null as one ends (its
+     * time is up, or its action was tapped), the next waiting shows.
+     */
+    var current: Undo?
+        get() = showing
+        set(v) { if (v == null) showing = waiting.removeFirstOrNull() else if (showing?.action != null) wait(v) else showing = v }
+    /** [u] in place of whatever's up, at once: the removals' Undo grown to cover one more. */
+    fun swap(u: Undo) { showing = u }
+    /** (once: the same notice asked for again while it waits isn't said twice) */
+    private fun wait(u: Undo) { if (waiting.none { it.message == u.message }) waiting.addLast(u) }
     /**
      * Shows [message]. [done]: it's finished, at once, and it's good news ("Link copied"): it gets a check. Not for
      * something undone or removed ("Removed from favorites"), something still going ("Downloading…"), or a problem.

@@ -3,8 +3,11 @@
 // quick look for the place (RadarLoad.kt), at the view the radar opens on, so opening the radar from here shows the rain at once.
 package com.jlees.miweather.radar
 
+import com.jlees.miweather.R
+
 import com.jlees.miweather.radar.smooth.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -57,9 +60,15 @@ fun RadarGlance(vm: WeatherViewModel, p: Place, modifier: Modifier = Modifier) {
     val cx = worldX(p.lon); val cy = worldY(p.lat)
     val smooth = vm.settings.radarStyle != RadarStyle.ORIGINAL
     var us by remember(p.id, noaa) { mutableStateOf<Pair<Long, Long?>?>(null) }
+    var usFailed by remember(p.id, noaa) { mutableStateOf(false) } // (NOAA's times couldn't be had: said on the card)
     // (asked again each time the app comes up, as RainViewer's list is, so the card never stays on old radar)
     val visible = com.jlees.miweather.ui.common.onScreen()
-    LaunchedEffect(p.id, noaa, visible) { if (visible) us = if (noaa && inUs(p.lon, p.lat)) UsRadar.times() else null }
+    LaunchedEffect(p.id, noaa, visible) {
+        if (!visible) return@LaunchedEffect
+        val asks = noaa && inUs(p.lon, p.lat)
+        us = if (asks) UsRadar.times() else null
+        usFailed = asks && us == null
+    }
     val useGpu = vm.settings.radarGpu && gpuMorph
     // (with a source that tells snow apart, RainViewer's, snow when it's snowing at the place: the card showed only rain)
     val snow = snowingAt(vm, p)
@@ -125,10 +134,36 @@ fun RadarGlance(vm: WeatherViewModel, p: Place, modifier: Modifier = Modifier) {
         drawCircle(Color.White, 7.dp.toPx(), o)
         drawCircle(dot, 4.5.dp.toPx(), o)
     }
-    if (outside) Txt("NOAA's radar covers the lower 48 states", 13f, ui.cs.onSurface, ui.semibold,
-        Modifier.align(androidx.compose.ui.Alignment.Center).padding(horizontal = 16.dp), align = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2)
+    // (with the other source a tap away: outside the lower 48, NOAA's has nothing to show, RainViewer's does)
+    if (outside) androidx.compose.foundation.layout.Column(Modifier.align(androidx.compose.ui.Alignment.Center).padding(horizontal = 16.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+        Txt(str(R.string.noaa_s_radar_covers_the_lower), 13f, ui.cs.onSurface, ui.semibold, align = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2)
+        androidx.compose.material3.TextButton(onClick = { vm.updateSettings { copy(radarSource = com.jlees.miweather.data.RadarSource.RAINVIEWER) } }) {
+            Txt(str(R.string.use_x, com.jlees.miweather.data.RadarSource.RAINVIEWER.label), 14f, ui.cs.primary, ui.bold, maxLines = 1)
+        }
+    } else if (showing) {
+        // what the map shows, in a corner: still loading, couldn't be had, or the time of the radar drawn (an empty map
+        // alone read as "no rain")
+        val time = if (!smooth) originalFrames(rain, us, snow = snow).let { (f, now) -> f.getOrNull(now)?.time }
+            else if ((if (gpuMorph && useGpu) gpu else picture) != null) set?.let { it.times.getOrNull(it.now) } else null
+        val chip = when {
+            usFailed -> com.jlees.miweather.weather.Http.failure("mesonet.agron.iastate.edu", str(R.string.iowa_state))
+            !noaa && radar == null && RainViewerReach.failed -> com.jlees.miweather.weather.Http.failure("api.rainviewer.com", str(R.string.rainviewer))
+            time == null -> str(R.string.loading_radar)
+            else -> com.jlees.miweather.weather.clock(time, vm.store.forecasts[p.id]?.zone ?: java.time.ZoneId.systemDefault(), android.text.format.DateFormat.is24HourFormat(ctx))
+        }
+        Txt(chip, 11f, ui.cs.onSurfaceVariant, ui.semibold,
+            Modifier.align(androidx.compose.ui.Alignment.TopStart).padding(6.dp)
+                .background(ui.cs.surfaceContainerHigh.copy(alpha = 0.85f), RoundedCornerShape(8.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+            maxLines = 1, pan = false)
+    }
     }
 }
+
+/**
+ * Whether RainViewer's frame list couldn't be had the last time it was asked (the app coming up, or the radar): the card
+ * says so, rather than "Loading" for ever. Set where the list is fetched; main thread.
+ */
+object RainViewerReach { var failed by mutableStateOf(false) }
 
 /**
  * Whether the radar shows [p] as snow: with a source that tells snow apart (RainViewer's) and snow falling there, or

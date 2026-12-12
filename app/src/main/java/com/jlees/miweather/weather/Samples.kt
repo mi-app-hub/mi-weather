@@ -87,3 +87,31 @@ object Samples {
         return map { it.copy(time = it.time + s) }
     }
 }
+
+/**
+ * Settings › Developer › Preview Weather (debug installs only): a weather to dress the home page in, so every look of
+ * the living sky and the temperature can be seen and played with whatever the samples hold.
+ */
+class Preview(val key: String, @androidx.annotation.StringRes val label: Int, val code: Int, val isDay: Boolean = true, val feels: Double = 10.0, val cloud: Int = 90, val visibility: Double = 20_000.0)
+
+val PREVIEWS = listOf(
+    Preview("drizzle", com.jlees.miweather.R.string.preview_drizzle, 53),
+    Preview("rain", com.jlees.miweather.R.string.preview_rain, 63),
+    Preview("downpour", com.jlees.miweather.R.string.preview_heavy_rain, 65, cloud = 100),
+    Preview("storm", com.jlees.miweather.R.string.preview_storm, 95, feels = 20.0, cloud = 100),
+    Preview("snow", com.jlees.miweather.R.string.preview_snow, 73, feels = -2.0),
+    Preview("blizzard", com.jlees.miweather.R.string.preview_heavy_snow_hard_frost, 75, feels = -12.0, cloud = 100),
+    Preview("glaze", com.jlees.miweather.R.string.preview_freezing_rain, 66, feels = -1.0),
+    Preview("frost", com.jlees.miweather.R.string.preview_hard_frost, 3, feels = -12.0, cloud = 70),
+    Preview("fog", com.jlees.miweather.R.string.preview_fog, 45, visibility = 300.0),
+    Preview("sun", com.jlees.miweather.R.string.preview_clear_day, 0, cloud = 5, feels = 18.0),
+    Preview("night", com.jlees.miweather.R.string.preview_clear_night, 0, isDay = false, cloud = 5),
+    Preview("heat", com.jlees.miweather.R.string.preview_great_heat, 0, cloud = 5, feels = 38.0),
+    Preview("cloud", com.jlees.miweather.R.string.preview_cloudy, 3, cloud = 60),
+)
+
+/** This forecast with its weather now dressed as the preview [key] (itself when there's none by that name). */
+fun Forecast.previewed(key: String): Forecast {
+    val p = PREVIEWS.firstOrNull { it.key == key } ?: return this
+    return copy(current = current.copy(code = p.code, isDay = p.isDay, temp = p.feels + 1, feels = p.feels, cloud = p.cloud, visibility = p.visibility))
+}

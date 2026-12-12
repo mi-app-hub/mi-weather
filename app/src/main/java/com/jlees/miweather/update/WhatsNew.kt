@@ -3,6 +3,10 @@
 // The rules (when to show, how the notes' markdown becomes blocks) are pure functions below; WhatsNew holds the state.
 package com.jlees.miweather.update
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -138,7 +142,7 @@ fun WhatsNewDialog(vm: WeatherViewModel) {
     if (shown != null) last = shown
     val n = last ?: return
     ModalFrame(shown != null, onDismiss = { vm.whatsNew.dismiss() }) {
-        DialogCard("What's New in ${n.version}", actions = { DialogAction("Got It") { vm.whatsNew.dismiss() } }) {
+        DialogCard(str(R.string.what_s_new_in_x, n.version), actions = { DialogAction(str(R.string.got_it)) { vm.whatsNew.dismiss() } }) {
             n.tagline?.let { Txt(it.replaceFirstChar(Char::uppercase), 16f, ui.cs.onSurface, ui.semibold, Modifier.padding(bottom = 12.dp), lineHeight = 22f) }
             n.blocks.forEach { b ->
                 when (b) {

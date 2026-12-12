@@ -9,6 +9,9 @@ package com.jlees.miweather.radar
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.unit.sp
+import com.jlees.miweather.R
+import com.jlees.miweather.ui.common.str
 import com.jlees.miweather.weather.MapWarning
 import com.jlees.miweather.weather.Nws
 import kotlinx.coroutines.Dispatchers
@@ -46,20 +49,43 @@ fun warningColor(event: String): Int = when (event) {
     else -> 0xFFFFC107.toInt()
 }
 
+/** A warning type's name as Warning Types lists it, in the app's language, without "Warning"; NWS's own event name stays the data. */
+fun warningTypeName(event: String): String = when (event) {
+    "Tornado Warning" -> str(R.string.warn_tornado)
+    "Severe Thunderstorm Warning" -> str(R.string.warn_severe_thunderstorm)
+    "Flash Flood Warning" -> str(R.string.warn_flash_flood)
+    "Flood Warning" -> str(R.string.warn_flood)
+    "Flood Advisory" -> str(R.string.warn_flood_advisory)
+    "Snow Squall Warning" -> str(R.string.warn_snow_squall)
+    "Extreme Wind Warning" -> str(R.string.warn_extreme_wind)
+    "Dust Storm Warning" -> str(R.string.warn_dust_storm)
+    "Special Marine Warning" -> str(R.string.warn_special_marine)
+    "Special Weather Statement" -> str(R.string.warn_special_weather_statement)
+    else -> event.removeSuffix(" Warning")
+}
+
+/** Whether [event] is a lesser notice (an advisory or a statement), drawn dashed so it's told from a warning without its colour. */
+fun isAdvisory(event: String) = event.endsWith("Advisory") || event.endsWith("Statement")
+
 // (made when first drawn: finding a warning needs none of them)
 private val fill by lazy { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
 private val edge by lazy { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeJoin = android.graphics.Paint.Join.ROUND } }
 private val path by lazy { android.graphics.Path() }
+private val labelFill by lazy { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textAlign = android.graphics.Paint.Align.CENTER; isFakeBoldText = true } }
+private val labelHalo by lazy { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC000000.toInt(); textAlign = android.graphics.Paint.Align.CENTER; isFakeBoldText = true; style = android.graphics.Paint.Style.STROKE; strokeJoin = android.graphics.Paint.Join.ROUND } }
 
 /**
  * [warnings] still in force at [now] (unix seconds) drawn for the view centred on [cx], [cy] (world, 0 … 1) at [zoom]:
- * each outline in its colour, lightly filled, edged dark so it reads over any rain.
+ * each outline in its colour, lightly filled, edged dark so it reads over any rain; advisories and statements dashed,
+ * and each outline big enough on screen named in its middle (so they're told apart without their colours).
  */
 internal fun DrawScope.drawWarnings(warnings: List<MapWarning>, now: Long, cx: Double, cy: Double, zoom: Float, tileDp: Float) {
     if (warnings.isEmpty()) return
     val world = tileDp * 2.0.pow(zoom.toDouble())
     val w2 = size.width / 2; val h2 = size.height / 2
     val left = cx - w2 / world; val right = cx + w2 / world; val top = cy - h2 / world; val bottom = cy + h2 / world
+    val dash = android.graphics.DashPathEffect(floatArrayOf(6f * density, 4f * density), 0f)
+    labelFill.textSize = 11.sp.toPx(); labelHalo.textSize = labelFill.textSize; labelHalo.strokeWidth = 3f * density
     drawIntoCanvas { c ->
         val nc = c.nativeCanvas
         // the most serious drawn last, on top (sorted, and put in world units, once a list: Outlines)
@@ -83,14 +109,28 @@ internal fun DrawScope.drawWarnings(warnings: List<MapWarning>, now: Long, cx: D
             if (!any) continue
             val color = warningColor(o.wn.event)
             fill.color = (color and 0xFFFFFF) or (0x2E shl 24); nc.drawPath(path, fill)
+            edge.pathEffect = if (isAdvisory(o.wn.event)) dash else null
             edge.color = 0x80000000.toInt(); edge.strokeWidth = 3.5f * density; nc.drawPath(path, edge)
             edge.color = color; edge.strokeWidth = 2f * density; nc.drawPath(path, edge)
+            edge.pathEffect = null
+            // its name in the middle of its first ring's box, when that's wide and tall enough on screen to hold it
+            val b = o.bounds.firstOrNull()?.takeIf { o.rings[0].size >= 2 } ?: continue
+            val shift = Math.round(cx - o.rings[0][0]).toDouble()
+            val bw = (b[1] - b[0]) * world; val bh = (b[3] - b[2]) * world
+            if (bh < labelFill.textSize * 3) continue
+            val name = o.label
+            if (bw < labelFill.measureText(name) * 1.3f) continue
+            val x = (((b[0] + b[1]) / 2 + shift - cx) * world + w2).toFloat(); val y = (((b[2] + b[3]) / 2 - cy) * world + h2).toFloat() + labelFill.textSize / 3
+            nc.drawText(name, x, y, labelHalo); nc.drawText(name, x, y, labelFill)
         }
     }
 }
 
 /** A warning's outline in world units (0 … 1), each ring's x, y pairs, and each ring's bounds (left, right, top, bottom). */
-private class Outline(val wn: MapWarning, val rings: List<DoubleArray>, val bounds: List<DoubleArray>)
+private class Outline(val wn: MapWarning, val rings: List<DoubleArray>, val bounds: List<DoubleArray>) {
+    /** Its name as drawn (looked up when first drawn, not each frame). */
+    val label by lazy { warningTypeName(wn.event) }
+}
 private var outlinesFor: List<MapWarning>? = null
 private var outlines: List<Outline> = emptyList()
 
@@ -109,6 +149,19 @@ private fun outlinesOf(warnings: List<MapWarning>): List<Outline> {
     }
     return outlines
 }
+
+/**
+ * [warnings] still in force at [now] whose outline reaches into the view [left] … [right], [top] … [bottom] (world, 0 … 1),
+ * the most serious first: what TalkBack is told is in view, and offered to open. Main thread.
+ */
+internal fun warningsIn(warnings: List<MapWarning>, now: Long, left: Double, right: Double, top: Double, bottom: Double): List<MapWarning> =
+    outlinesOf(warnings).asReversed().filter { o ->
+        (o.wn.expires ?: Long.MAX_VALUE) >= now && o.rings.indices.any { i ->
+            val r = o.rings[i]; val b = o.bounds[i]
+            val shift = if (r.size >= 2) Math.round((left + right) / 2 - r[0]).toDouble() else 0.0
+            b[1] + shift >= left && b[0] + shift <= right && b[3] >= top && b[2] <= bottom
+        }
+    }.map { it.wn }
 
 /** How serious a kind of warning is, for drawing order: tornadoes on top. */
 private fun rank(event: String) = Nws.MAP_EVENTS.size - Nws.MAP_EVENTS.indexOf(event).let { if (it < 0) Nws.MAP_EVENTS.size else it }

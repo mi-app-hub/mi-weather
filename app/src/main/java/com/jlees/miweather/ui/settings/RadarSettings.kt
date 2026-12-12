@@ -1,6 +1,11 @@
 // Settings › Radar: how the radar looks, where it comes from, its storm warnings, and what it keeps on the phone.
 package com.jlees.miweather.ui.settings
 
+import com.jlees.miweather.R
+import com.jlees.miweather.radar.warningTypeName
+
+import com.jlees.miweather.ui.common.str
+
 import com.jlees.miweather.ui.common.Txt
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,53 +44,55 @@ import com.jlees.miweather.ui.common.Sym
 import com.jlees.miweather.ui.common.touchable
 import kotlinx.coroutines.launch
 
-fun radarSection(vm: WeatherViewModel) = SettingsSection("radar", "Radar", "radar", "How the radar looks, where it comes from and what it keeps", listOfNotNull(
+fun radarSection(vm: WeatherViewModel) = SettingsSection("radar", str(R.string.radar), "radar", str(R.string.how_the_radar_looks_where_it), listOfNotNull(
     // (each part under its heading: with no headings, everything after Warning Types, Keep Radar, Storage and Map, sat in
     // its card and was found in search as a warning type; found 2026-12-06)
-    SettingsHeading("Look"),
-    SettingsRow("Style", "radar style rain snow overlay original smooth shapes blobs morph look pictures") {
-        ChoiceItem("radar", "Style", "The radar's own pictures, or shapes that morph between frames", vm.settings.radarStyle) { vm.updateSettings { copy(radarStyle = it) } }
+    SettingsHeading(str(R.string.look)),
+    SettingsRow(str(R.string.style), str(R.string.radar_style_rain_snow_overlay_original)) {
+        ChoiceItem("radar", str(R.string.style), str(R.string.the_radar_s_own_pictures_or), vm.settings.radarStyle) { vm.updateSettings { copy(radarStyle = it) } }
     },
-    SettingsRow("GPU Acceleration", "radar gpu graphics chip acceleration hardware smooth fast speed playback battery shader") { GpuItem(vm) },
-    SettingsRow("Colors", "radar colours colors palette pack theme classic ocean sunset aurora heat vivid neon colorblind color blind accessible rain snow temperature wind key") {
+    // (only for Smooth: Original is the source's own pictures, nothing for the chip to draw)
+    if (vm.settings.radarStyle == com.jlees.miweather.data.RadarStyle.ORIGINAL) null
+    else SettingsRow(str(R.string.gpu_acceleration), str(R.string.radar_gpu_graphics_chip_acceleration_hardware)) { GpuItem(vm) },
+    SettingsRow(str(R.string.colors), str(R.string.radar_colours_colors_palette_pack_theme)) {
         RadarColorsItem(vm)
     },
-    SettingsHeading("Source"),
-    SettingsRow("Source", "radar source rainviewer noaa nexrad hrrr iowa state mesonet us united states forecast radar") {
-        ChoiceItem("public", "Source", "NOAA's US radar with forecast radar, or RainViewer's worldwide", vm.settings.radarSource) {
+    SettingsHeading(str(R.string.source)),
+    SettingsRow(str(R.string.source), str(R.string.radar_source_rainviewer_noaa_nexrad_hrrr)) {
+        ChoiceItem("public", str(R.string.source), str(R.string.noaa_s_us_radar_with_forecast), vm.settings.radarSource) {
             // (what's kept from the other source goes in updateSettings, however the source changes)
             vm.updateSettings { copy(radarSource = it) }
         }
     },
-    SettingsHeading("Warnings"),
+    SettingsHeading(str(R.string.warnings)),
     // (its keywords take its hidden rows' words too, so they're found while it's off)
-    SettingsRow("Warnings", "radar warnings alerts tornado severe thunderstorm flood flash outline polygon nws national weather service where near me my area types kinds squall marine dust extreme wind storm") { RadarWarningsItem(vm) },
+    SettingsRow(str(R.string.warnings), str(R.string.radar_warnings_alerts_tornado_severe_thunderstorm)) { RadarWarningsItem(vm) },
     // (which and where, while they're on: the user's ask, 2026-12-06)
-    if (!vm.settings.radarWarnings) null else SettingsRow("Where", "radar warnings where near me my area united states us everywhere local show") {
-        ChoiceItem("my_location", "Where", "Across the US, or only within about 80 km of you", vm.settings.radarWarningsWhere) { vm.updateSettings { copy(radarWarningsWhere = it) } }
+    if (!vm.settings.radarWarnings) null else SettingsRow(str(R.string.where), str(R.string.radar_warnings_where_near_me_my)) {
+        ChoiceItem("my_location", str(R.string.where), str(R.string.across_the_us_or_only_within), vm.settings.radarWarningsWhere) { vm.updateSettings { copy(radarWarningsWhere = it) } }
     },
-    if (!vm.settings.radarWarnings) null else SettingsHeading("Warning Types"),
+    if (!vm.settings.radarWarnings) null else SettingsHeading(str(R.string.warning_types)),
     *(if (!vm.settings.radarWarnings) emptyArray() else WARNING_KINDS.map { (event, icon) ->
         // (named without "Warning", which the heading says; kept by NWS's full name, the saved value)
-        val name = event.removeSuffix(" Warning")
-        SettingsRow(name, "radar warning type kind show hide ${event.lowercase()}") {
+        val name = warningTypeName(event)
+        SettingsRow(name, str(R.string.radar_warning_type_kind_show_hide, event.lowercase())) {
             SwitchItem(icon, name, null, event !in vm.settings.radarWarningsHidden) { on ->
                 vm.updateSettings { copy(radarWarningsHidden = if (on) radarWarningsHidden - event else radarWarningsHidden + event) }
             }
         }
     }.toTypedArray()),
-    SettingsHeading("On Your Phone"),
-    SettingsRow("Keep Radar", "radar keep cache save store storage offline phone kept") {
+    SettingsHeading(str(R.string.on_your_phone)),
+    SettingsRow(str(R.string.keep_radar), str(R.string.radar_keep_cache_save_store_storage)) {
         val ctx = androidx.compose.ui.platform.LocalContext.current
         val scope = androidx.compose.runtime.rememberCoroutineScope()
-        SwitchItem("download", "Keep Radar", "What you've looked at stays on your phone, so it comes back at once", vm.settings.radarCache) { on ->
+        SwitchItem("download", str(R.string.keep_radar), str(R.string.what_you_ve_looked_at_stays), vm.settings.radarCache) { on ->
             vm.updateSettings { copy(radarCache = on) }
             // off: what's kept goes too
             if (!on) scope.launch { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.jlees.miweather.radar.clearRadarCache(ctx) } }
         }
     },
-    SettingsRow("Storage", "radar storage cache space size clear delete free tiles map memory kept saved") { RadarStorageItem(vm.settings.radarCache) },
-    SettingsRow("Map", "radar map offline world download detailed natural earth no connection countries states cities coast towns rivers") { OfflineMapItem() },
+    SettingsRow(str(R.string.storage), str(R.string.radar_storage_cache_space_size_clear)) { RadarStorageItem(vm.settings.radarCache) },
+    SettingsRow(str(R.string.map), str(R.string.radar_map_offline_world_download_detailed)) { OfflineMapItem(vm) },
 ))
 
 /** NWS's outlined warnings, as the radar can show them, each with its symbol (Settings › Radar › Warning Types). */
@@ -97,11 +104,17 @@ private val WARNING_KINDS = com.jlees.miweather.weather.Nws.MAP_EVENTS.map { e -
     }
 }
 
-/** GPU Acceleration: Smooth drawn on the graphics chip. Before Android 13 it can't be: shown off and grayed out. */
+/**
+ * GPU Acceleration: Smooth drawn on the graphics chip. Before Android 13 it can't be: its icon and switch grayed out, the
+ * reason left plain to read (the whole row faded, it was too faint).
+ */
 @Composable
 private fun GpuItem(vm: WeatherViewModel) {
-    if (com.jlees.miweather.radar.smooth.gpuMorph) SwitchItem("speed", "GPU Acceleration", "Smooth drawn by the graphics chip, so it scrubs and moves without stutter", vm.settings.radarGpu) { vm.updateSettings { copy(radarGpu = it) } }
-    else Box(Modifier.alpha(0.38f)) { Item("speed", "GPU Acceleration", "Needs Android 13 or newer", trailing = { com.jlees.miweather.ui.common.MiSwitch(false, null) }, toggled = false) }
+    val ui = LocalUi.current
+    if (com.jlees.miweather.radar.smooth.gpuMorph) SwitchItem("speed", str(R.string.gpu_acceleration), str(R.string.smooth_drawn_by_the_graphics_chip), vm.settings.radarGpu) { vm.updateSettings { copy(radarGpu = it) } }
+    else Item("speed", str(R.string.gpu_acceleration), str(R.string.needs_android_13_or_newer), toggled = false,
+        leading = { Box(Modifier.size(40.dp).alpha(0.38f).clip(CircleShape).background(ui.cs.secondaryContainer), contentAlignment = Alignment.Center) { Sym("speed", 22f, ui.cs.onSecondaryContainer) } },
+        trailing = { Box(Modifier.alpha(0.38f)) { com.jlees.miweather.ui.common.MiSwitch(false, null) } })
 }
 
 /**
@@ -112,7 +125,7 @@ private fun GpuItem(vm: WeatherViewModel) {
 @Composable
 fun RadarColorsItem(vm: WeatherViewModel) {
     val ui = LocalUi.current
-    Item("palette", "Colors", vm.settings.radarColors.label, below = {
+    Item("palette", str(R.string.colors), vm.settings.radarColors.label, below = {
         LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(RadarColors.entries) { pack ->
                 val selected = vm.settings.radarColors == pack
@@ -147,7 +160,7 @@ fun RadarColorsItem(vm: WeatherViewModel) {
 /** Warnings: NWS's storm warnings (tornado, severe thunderstorm, flood) outlined on the radar, in the US. Also on the radar's key menu. */
 @Composable
 fun RadarWarningsItem(vm: WeatherViewModel) =
-    SwitchItem("warning", "Warnings", "Tornado, storm and flood warnings outlined on the radar, in the US", vm.settings.radarWarnings) { vm.updateSettings { copy(radarWarnings = it) } }
+    SwitchItem("warning", str(R.string.warnings), str(R.string.tornado_storm_and_flood_warnings_outlined), vm.settings.radarWarnings) { vm.updateSettings { copy(radarWarnings = it) } }
 
 /** [ramp]'s rain over the map's [land] grey, as the radar draws it ([com.jlees.miweather.radar.smooth.blobArgb]): a pack's preview. */
 private fun radarPreview(ramp: com.jlees.miweather.radar.Ramp, land: Int): androidx.compose.ui.graphics.ImageBitmap {
@@ -167,7 +180,7 @@ private fun radarPreview(ramp: com.jlees.miweather.radar.Ramp, land: Int): andro
  * removed.
  */
 @Composable
-private fun OfflineMapItem() {
+private fun OfflineMapItem(vm: WeatherViewModel) {
     val ui = LocalUi.current
     val ctx = androidx.compose.ui.platform.LocalContext.current
     // (the download's state is the app's, Basemaps.changing: it goes on, and is shown, whether this page stays open or not)
@@ -176,17 +189,29 @@ private fun OfflineMapItem() {
     val detailed = androidx.compose.runtime.remember(busy) { com.jlees.miweather.radar.Basemaps.fineFile(ctx).exists() }
     val mb = com.jlees.miweather.radar.Basemaps.FINE_MB
     val subtitle = when {
-        busy -> if (detailed) "Removing the detailed map…" else "Downloading the detailed map…"
-        failed -> if (detailed) "Couldn't remove it. Try again in a moment" else "Couldn't download it. Try again in a moment"
-        detailed -> "Detailed, with every state, more rivers and 7,000 cities, towns and roads"
-        else -> "Coasts and big cities; Detailed adds states, towns and roads ($mb MB)"
+        busy -> if (detailed) str(R.string.removing_the_detailed_map) else str(R.string.downloading_the_detailed_map)
+        failed -> if (detailed) str(R.string.couldn_t_remove_it_try_again) else str(R.string.couldn_t_download_it_try_again)
+        detailed -> str(R.string.detailed_with_every_state_more_rivers)
+        else -> str(R.string.coasts_and_big_cities_detailed_adds, mb)
     }
-    Item("public", "Map", subtitle, trailing = {
+    // downloading: a bar under the row, and Cancel; Remove asks first (it's a download to have it back)
+    val downloading = busy && !detailed
+    // (Cancel tapped: greyed until the download has stopped, so a new one never runs beside it)
+    val cancelling = com.jlees.miweather.radar.Basemaps.cancelling
+    Item("public", str(R.string.map), subtitle, trailing = {
         androidx.compose.material3.TextButton(
-            onClick = { com.jlees.miweather.radar.Basemaps.change(ctx) },
-            enabled = !busy,
-        ) { androidx.compose.material3.Text(if (detailed) "Remove" else "Download", color = if (busy) ui.cs.onSurfaceVariant else ui.cs.primary) }
-    })
+            onClick = {
+                when {
+                    downloading -> com.jlees.miweather.radar.Basemaps.cancel()
+                    detailed -> vm.ask = com.jlees.miweather.Ask(str(R.string.remove_detailed_map_title), str(R.string.remove_detailed_map_message, mb), str(R.string.remove), destructive = true) {
+                        com.jlees.miweather.radar.Basemaps.change(ctx)
+                    }
+                    else -> com.jlees.miweather.radar.Basemaps.change(ctx)
+                }
+            },
+            enabled = !busy || (downloading && !cancelling),
+        ) { androidx.compose.material3.Text(when { downloading -> str(R.string.cancel); detailed -> str(R.string.remove); else -> str(R.string.download) }, color = if (busy && !(downloading && !cancelling)) ui.cs.onSurfaceVariant else ui.cs.primary) }
+    }, below = if (downloading) { { androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth()) } } else null)
 }
 
 /** Storage: how much the radar keeps on the phone (so places looked at come back at once), and clearing it. */
@@ -201,7 +226,7 @@ private fun RadarStorageItem(keeping: Boolean) {
         size = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.jlees.miweather.radar.radarCacheBytes(ctx) }
     }
     val shown = size?.let { android.text.format.Formatter.formatShortFileSize(ctx, it) }
-    Item("delete", "Storage", when { size == null -> "Measuring…"; !keeping && size == 0L -> "Nothing kept: Keep Radar is off"; size == 0L -> "Nothing kept yet"; else -> "$shown of radar, so places you've looked at come back at once" }, trailing = {
+    Item("delete", str(R.string.storage), when { size == null -> str(R.string.measuring); !keeping && size == 0L -> str(R.string.nothing_kept_keep_radar_is_off); size == 0L -> str(R.string.nothing_kept_yet); else -> str(R.string.x_of_radar_so_places_you, shown.toString()) }, trailing = {
         androidx.compose.material3.TextButton(
             onClick = {
                 scope.launch {
@@ -209,6 +234,8 @@ private fun RadarStorageItem(keeping: Boolean) {
                 }
             },
             enabled = (size ?: 0L) > 0L,
-        ) { androidx.compose.material3.Text("Clear", color = if ((size ?: 0L) > 0L) ui.cs.primary else ui.cs.onSurfaceVariant) }
+        ) { androidx.compose.material3.Text(str(R.string.clear), color = if ((size ?: 0L) > 0L) ui.cs.primary else ui.cs.onSurfaceVariant) }
     })
 }
+
+

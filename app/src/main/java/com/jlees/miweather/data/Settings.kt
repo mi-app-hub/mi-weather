@@ -3,6 +3,8 @@
 // (Store's Json has coerceInputValues).
 package com.jlees.miweather.data
 
+import com.jlees.miweather.R
+import com.jlees.miweather.ui.common.str
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.serializer
@@ -10,70 +12,101 @@ import kotlinx.serialization.builtins.serializer
 /** A choice shown in Settings: its label there. */
 interface Choice { val label: String }
 
-@Serializable enum class ThemeMode(override val label: String) : Choice {
-    @SerialName("light") LIGHT("Light"), @SerialName("dark") DARK("Dark"), @SerialName("system") SYSTEM("System")
+@Serializable enum class ThemeMode(@androidx.annotation.StringRes private val labelId: Int) : Choice {
+    @SerialName("light") LIGHT(R.string.light), @SerialName("dark") DARK(R.string.dark), @SerialName("system") SYSTEM(R.string.system);
+    override val label: String get() = str(labelId)
 }
 
 /** Look & Feel › List Style: each place and row its own rounded card, or one table of rows. */
-@Serializable enum class ListStyle(override val label: String) : Choice { @SerialName("cards") CARDS("Cards"), @SerialName("table") TABLE("Table") }
+@Serializable enum class ListStyle(@androidx.annotation.StringRes private val labelId: Int) : Choice { @SerialName("cards") CARDS(R.string.cards), @SerialName("table") TABLE(R.string.table);
+    override val label: String get() = str(labelId)
+}
 
-@Serializable enum class Spacing(override val label: String) : Choice {
-    @SerialName("compact") COMPACT("Compact"), @SerialName("normal") NORMAL("Normal"), @SerialName("airy") AIRY("Airy")
+@Serializable enum class Spacing(@androidx.annotation.StringRes private val labelId: Int) : Choice {
+    @SerialName("compact") COMPACT(R.string.compact), @SerialName("normal") NORMAL(R.string.normal), @SerialName("airy") AIRY(R.string.airy);
+    override val label: String get() = str(labelId)
 }
 
 /** The typeface for mi's own text: Google Sans Flex, its rounded variant, or the phone's own font. */
-@Serializable enum class AppFont(override val label: String) : Choice {
-    @SerialName("sans_flex") STANDARD("Standard"), @SerialName("rounded") ROUNDED("Rounded"), @SerialName("system") SYSTEM("System")
+@Serializable enum class AppFont(@androidx.annotation.StringRes private val labelId: Int) : Choice {
+    @SerialName("sans_flex") STANDARD(R.string.standard), @SerialName("rounded") ROUNDED(R.string.rounded), @SerialName("system") SYSTEM(R.string.system);
+    override val label: String get() = str(labelId)
 }
 
 // ---- the choices' types: units (Weather › Units; each null for Auto, the phone's region deciding, Units.resolve),
 // then the looks and the radar's
 
 /** Look & Feel › Color Style: the home page in the sky's colours (Light and Dark only), or mi.'s own look, as every mi. app. */
-@Serializable enum class ColorStyle(override val label: String) : Choice { @SerialName("weather") WEATHER("Weather"), @SerialName("mi") MI("mi.") }
+@Serializable enum class ColorStyle(@androidx.annotation.StringRes private val labelId: Int) : Choice { @SerialName("weather") WEATHER(R.string.weather), @SerialName("mi") MI(R.string.mi);
+    override val label: String get() = str(labelId)
+}
 /** Home Page › Current Temperature: small beside its symbol on the left (as at first), or large and centred. */
-@Serializable enum class HeroLayout(override val label: String) : Choice { @SerialName("small") SMALL("Small"), @SerialName("large") LARGE("Large") }
+@Serializable enum class HeroLayout(@androidx.annotation.StringRes private val labelId: Int) : Choice { @SerialName("small") SMALL(R.string.small), @SerialName("large") LARGE(R.string.large);
+    override val label: String get() = str(labelId)
+}
 /** Home Page › Next 24 Hours: a card for each hour, or one line graph of the temperature with rain bars. */
-@Serializable enum class HourStyle(override val label: String) : Choice { @SerialName("cards") CARDS("Cards"), @SerialName("graph") GRAPH("Graph") }
+@Serializable enum class HourStyle(@androidx.annotation.StringRes private val labelId: Int) : Choice { @SerialName("cards") CARDS(R.string.cards), @SerialName("graph") GRAPH(R.string.graph);
+    override val label: String get() = str(labelId)
+}
 /**
  * Where the radar's rain and snow come from: NOAA's for the lower 48 states (via Iowa State; the default), or
  * RainViewer's, worldwide but with tighter limits. [snowApart]: whether the source tells snow from rain (RainViewer
  * colours them apart; NEXRAD sees only how much is falling): the radar offers Rain and Snow from one that does, and
  * one Precipitation layer from one that doesn't. A new source says what it can tell, and the radar follows.
  */
-@Serializable enum class RadarSource(override val label: String, val snowApart: Boolean, val icon: String, val detail: String) : Choice {
-    @SerialName("noaa") NOAA("NOAA", snowApart = false, "radar", "The lower 48 states every 5 minutes, with 16 hours of forecast radar. Rain and snow as one"),
-    @SerialName("rainviewer") RAINVIEWER("RainViewer", snowApart = true, "public", "Worldwide, the last 2 hours, rain and snow apart. Tighter limits"),
+@Serializable enum class RadarSource(@androidx.annotation.StringRes private val labelId: Int, val snowApart: Boolean, val icon: String, @androidx.annotation.StringRes private val detailId: Int) : Choice {
+    @SerialName("noaa") NOAA(R.string.noaa, snowApart = false, "radar", R.string.noaa_source_detail),
+    @SerialName("rainviewer") RAINVIEWER(R.string.rainviewer, snowApart = true, "public", R.string.rainviewer_source_detail);
+    override val label: String get() = str(labelId)
+    val detail: String get() = str(detailId)
 }
 /** Where the radar's storm warnings show: every one in the lower 48, or only those near you (My Location). */
-@Serializable enum class WarningsWhere(override val label: String) : Choice { @SerialName("us") US("Across the US"), @SerialName("near") NEAR("Near Me") }
+@Serializable enum class WarningsWhere(@androidx.annotation.StringRes private val labelId: Int) : Choice { @SerialName("us") US(R.string.across_the_us), @SerialName("near") NEAR(R.string.near_me);
+    override val label: String get() = str(labelId)
+}
 /** How the radar's rain and snow look: the source's own pictures, or mi.'s shapes morphing from frame to frame. */
-@Serializable enum class RadarStyle(override val label: String) : Choice { @SerialName("original") ORIGINAL("Original"), @SerialName("smooth") SMOOTH("Smooth") }
+@Serializable enum class RadarStyle(@androidx.annotation.StringRes private val labelId: Int) : Choice { @SerialName("original") ORIGINAL(R.string.original), @SerialName("smooth") SMOOTH(R.string.smooth);
+    override val label: String get() = str(labelId)
+}
 /** The colours of the radar's layers mi. draws (radar/Palettes.kt): built-in packs, or the app's own colours. */
-@Serializable enum class RadarColors(override val label: String) : Choice {
-    @SerialName("classic") CLASSIC("Classic"), @SerialName("theme") THEME("Theme"), @SerialName("ocean") OCEAN("Ocean"),
-    @SerialName("sunset") SUNSET("Sunset"), @SerialName("aurora") AURORA("Aurora"), @SerialName("heat") HEAT("Heat"),
-    @SerialName("vivid") VIVID("Vivid"), @SerialName("colorblind") COLORBLIND("Colorblind Safe"),
+@Serializable enum class RadarColors(@androidx.annotation.StringRes private val labelId: Int) : Choice {
+    @SerialName("classic") CLASSIC(R.string.classic), @SerialName("theme") THEME(R.string.theme), @SerialName("ocean") OCEAN(R.string.ocean),
+    @SerialName("sunset") SUNSET(R.string.sunset), @SerialName("aurora") AURORA(R.string.aurora), @SerialName("heat") HEAT(R.string.heat),
+    @SerialName("vivid") VIVID(R.string.vivid), @SerialName("colorblind") COLORBLIND(R.string.colorblind_safe);
+    override val label: String get() = str(labelId)
 }
 /** Settings › Forecast › Model: the middle of several weather models, or Open-Meteo's best match for the place alone. */
-@Serializable enum class ForecastModel(override val label: String) : Choice { @SerialName("blend") BLEND("Blend"), @SerialName("best") BEST("Best Match") }
-@Serializable enum class AppIconStyle(override val label: String) : Choice { @SerialName("dark") DARK("Dark"), @SerialName("light") LIGHT("Light") }
-@Serializable enum class TempUnit(override val label: String) : Choice { @SerialName("c") C("°C"), @SerialName("f") F("°F") }
-@Serializable enum class WindUnit(override val label: String) : Choice {
-    @SerialName("kmh") KMH("km/h"), @SerialName("mph") MPH("mph"), @SerialName("ms") MS("m/s"), @SerialName("kn") KN("kn")
+@Serializable enum class ForecastModel(@androidx.annotation.StringRes private val labelId: Int) : Choice { @SerialName("blend") BLEND(R.string.blend), @SerialName("best") BEST(R.string.best_match);
+    override val label: String get() = str(labelId)
 }
-@Serializable enum class RainUnit(override val label: String) : Choice { @SerialName("mm") MM("mm"), @SerialName("in") IN("in") }
-@Serializable enum class PressureUnit(override val label: String) : Choice {
-    @SerialName("hpa") HPA("hPa"), @SerialName("inhg") INHG("inHg"), @SerialName("mmhg") MMHG("mmHg")
+@Serializable enum class AppIconStyle(@androidx.annotation.StringRes private val labelId: Int) : Choice { @SerialName("dark") DARK(R.string.dark), @SerialName("light") LIGHT(R.string.light);
+    override val label: String get() = str(labelId)
 }
-@Serializable enum class DistanceUnit(override val label: String) : Choice { @SerialName("km") KM("km"), @SerialName("mi") MI("mi") }
+@Serializable enum class TempUnit(@androidx.annotation.StringRes private val labelId: Int) : Choice { @SerialName("c") C(R.string.c), @SerialName("f") F(R.string.f);
+    override val label: String get() = str(labelId)
+}
+@Serializable enum class WindUnit(@androidx.annotation.StringRes private val labelId: Int) : Choice {
+    @SerialName("kmh") KMH(R.string.km_h), @SerialName("mph") MPH(R.string.mph), @SerialName("ms") MS(R.string.m_s), @SerialName("kn") KN(R.string.kn);
+    override val label: String get() = str(labelId)
+}
+@Serializable enum class RainUnit(@androidx.annotation.StringRes private val labelId: Int) : Choice { @SerialName("mm") MM(R.string.mm), @SerialName("in") IN(R.string.unit_in);
+    override val label: String get() = str(labelId)
+}
+@Serializable enum class PressureUnit(@androidx.annotation.StringRes private val labelId: Int) : Choice {
+    @SerialName("hpa") HPA(R.string.hpa), @SerialName("inhg") INHG(R.string.inhg), @SerialName("mmhg") MMHG(R.string.mmhg);
+    override val label: String get() = str(labelId)
+}
+@Serializable enum class DistanceUnit(@androidx.annotation.StringRes private val labelId: Int) : Choice { @SerialName("km") KM(R.string.km), @SerialName("mi") MI(R.string.mi_2);
+    override val label: String get() = str(labelId)
+}
 
 /** Where long text pans (Look & Feel › Pan Overflowed Text); everywhere else it ends in "…". */
-@Serializable enum class PanArea(override val label: String, val icon: String) : Choice {
-    @SerialName("settings") SETTINGS("Settings", "settings"),
-    @SerialName("menu") MENU("Menu", "more_vert"),
-    @SerialName("weather") WEATHER("Forecast", "partly_cloudy_day"),
-    @SerialName("places") PLACES("Places", "location_on"),
+@Serializable enum class PanArea(@androidx.annotation.StringRes private val labelId: Int, val icon: String) : Choice {
+    @SerialName("settings") SETTINGS(R.string.settings, "settings"),
+    @SerialName("menu") MENU(R.string.menu, "more_vert"),
+    @SerialName("weather") WEATHER(R.string.forecast, "partly_cloudy_day"),
+    @SerialName("places") PLACES(R.string.places, "location_on");
+    override val label: String get() = str(labelId)
 }
 
 @Serializable
@@ -106,6 +139,11 @@ data class Settings(
      * off it, snow on it, ice, mist, a storm's flash, the sun's glint, icicles in hard frost, warmth in great heat (no sweat: the user's call).
      */
     val temperatureEffects: Boolean = true,
+    /**
+     * Play (plans/fidget-home.md, the user's ask, 2026-12-08): the top of the home page answers a finger: the temperature
+     * can be pulled about, and what it wears is flicked off as it snaps back.
+     */
+    val playfulHome: Boolean = true,
 
     val rotateScreen: Boolean = true,
     // ---- Home Page
@@ -137,6 +175,12 @@ data class Settings(
     // ---- Developer
     /** Debug installs only (Settings › Developer): the weather services asked for real (off: saved samples, Samples.kt). */
     val liveData: Boolean = false,
+    /**
+     * Debug installs only (Settings › Developer › Preview Weather): the home page's weather now dressed as this
+     * ([com.jlees.miweather.weather.PREVIEWS]' key; empty: as it is), to see and feel every look of the sky and the
+     * temperature. Nothing is fetched for it.
+     */
+    val previewWeather: String = "",
     // ---- Home Page › Panels
     /** The cards under the 16 days, in the order you dragged them into (empty: as they come). */
     val cardOrder: List<String> = emptyList(),
@@ -189,6 +233,11 @@ data class Settings(
     val lastUpdateCheck: Long = 0,
     /** Not a setting you see: the version code whose What's New was last shown (0: none yet). */
     val lastSeenVersion: Int = 0,
+    /**
+     * Not a setting you see: the permissions Android has been asked for on this phone (their names), so a refusal with no
+     * prompt shown can be told apart from a first prompt dismissed with Back (location/LocationAsk.kt, permissionBlocked).
+     */
+    val permissionsAsked: Set<String> = emptySet(),
     /** Bumped when a default changes for existing installs; see [migrated]. */
     val settingsVersion: Int = SETTINGS_VERSION,
 ) {
@@ -202,10 +251,10 @@ data class Settings(
 
 /**
  * A backup's settings, in place of [current], except what belongs to this phone: the place it was showing, when it last
- * checked for updates and the last What's New it showed.
+ * checked for updates, the last What's New it showed and the permissions it has asked for.
  */
 fun Settings.importedOver(current: Settings) =
-    copy(lastPlace = current.lastPlace, lastUpdateCheck = current.lastUpdateCheck, lastSeenVersion = current.lastSeenVersion).sanitized().migrated()
+    copy(lastPlace = current.lastPlace, lastUpdateCheck = current.lastUpdateCheck, lastSeenVersion = current.lastSeenVersion, permissionsAsked = current.permissionsAsked).sanitized().migrated()
 
 /** Whether any notification is on (every one is about My Location). */
 val Settings.anyNotice get() = severeAlerts || dailyForecast || currentConditions || rainSoon || airNotice || uvNotice || pollenNotice

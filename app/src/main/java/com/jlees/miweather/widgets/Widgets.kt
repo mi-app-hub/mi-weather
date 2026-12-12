@@ -4,6 +4,8 @@
 // the refresh button asks for a check now. Tapping one opens the app at that place.
 package com.jlees.miweather.widgets
 
+import com.jlees.miweather.ui.common.str
+
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -90,10 +92,10 @@ object Widgets {
                 v.removeAllViews(R.id.hours)
             }
             if (p == null || f == null) {
-                v.setTextViewText(R.id.place, p?.name ?: "mi. Weather")
+                v.setTextViewText(R.id.place, p?.name ?: str(R.string.mi_weather))
                 if (!small) v.setTextViewText(R.id.updated, "")
                 v.setViewVisibility(R.id.empty, View.VISIBLE)
-                v.setTextViewText(R.id.empty, if (p == null) "No Places Yet" else "Getting the Weather")
+                v.setTextViewText(R.id.empty, if (p == null) str(R.string.no_places_yet) else str(R.string.getting_the_weather))
                 v.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             } else {
                 val c = f.current
@@ -108,7 +110,7 @@ object Widgets {
                     SymbolRes[condition(c.code).symbol(c.isDay)]?.let { v.setImageViewResource(R.id.sky, it) }
                     v.setTextViewText(R.id.cond, condition(c.code).label)
                     // (as the previews show it, the same in each: "H 78° · L 61°")
-                    v.setTextViewText(R.id.range, if (small) "H ${u.t(day.hi)} · L ${u.t(day.lo)}" else "H ${u.t(day.hi)} · L ${u.t(day.lo)} · Feels ${u.t(c.feels)}")
+                    v.setTextViewText(R.id.range, if (small) str(R.string.h_x_l_x_dot, u.t(day.hi), u.t(day.lo)) else str(R.string.h_x_l_x_feels_x_2, u.t(day.hi), u.t(day.lo), u.t(c.feels)))
                 }
                 if (!small) {
                     // as many hours as fit the widget's width (about 56dp each in Today, 48 in Next Hours, up to 12): its

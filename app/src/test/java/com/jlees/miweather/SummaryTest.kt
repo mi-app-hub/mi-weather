@@ -6,6 +6,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /** Settings › Forecast › Summary: what Gemini Nano is asked, how its answer is tidied, and which model is used. */
+// (under Robolectric: its words come from the app's resources, in English, as Words reads them)
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 class SummaryTest {
     private fun res(name: String) = javaClass.getResource("/api/$name")!!.readText()
 

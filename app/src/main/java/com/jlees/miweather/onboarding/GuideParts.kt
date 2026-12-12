@@ -4,6 +4,8 @@
 // data. Also the fingertip hint and the checklist line (mi-brand §3 "The walkthrough"), as mi. Sports has them.
 package com.jlees.miweather.onboarding
 
+import com.jlees.miweather.R
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -24,6 +26,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.jlees.miweather.ui.common.*
@@ -33,8 +36,9 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /** The pages the main bar's Pill opens, and the side each comes in from (where the real ones do). */
-internal enum class GuideSheet(val title: String, val side: Side) {
-    PLACES("Places", Side.LEFT), RADAR("Radar", Side.BOTTOM), SETTINGS("Settings", Side.RIGHT);
+internal enum class GuideSheet(@androidx.annotation.StringRes private val titleId: Int, val side: Side) {
+    PLACES(R.string.places, Side.LEFT), RADAR(R.string.radar, Side.BOTTOM), SETTINGS(R.string.settings, Side.RIGHT);
+    val title: String get() = str(titleId)
     /** Where it comes in from: [dx], [dy] the way a swipe that brings it in goes (its sign on each axis), [open] and [back] the fingertip's moves. */
     enum class Side(val dx: Int, val dy: Int, val open: Move, val back: Move) {
         LEFT(1, 0, Move.RIGHT, Move.LEFT), RIGHT(-1, 0, Move.LEFT, Move.RIGHT), BOTTOM(0, -1, Move.UP, Move.DOWN)
@@ -45,12 +49,16 @@ internal enum class GuideSheet(val title: String, val side: Side) {
 internal enum class Move { HOLD, UP, DOWN, LEFT, RIGHT }
 
 /** A practice place: its name, where, the temperature, its sky and what that's called. */
-internal class GuidePlace(val name: String, val detail: String, val temp: String, val sky: String, val cond: String, val here: Boolean = false)
+internal class GuidePlace(@androidx.annotation.StringRes private val nameId: Int, @androidx.annotation.StringRes private val detailId: Int, val temp: String, val sky: String, @androidx.annotation.StringRes private val condId: Int, val here: Boolean = false) {
+    val name: String get() = str(nameId)
+    val detail: String get() = str(detailId)
+    val cond: String get() = str(condId)
+}
 
 internal val GUIDE_PLACES = listOf(
-    GuidePlace("Brooklyn", "New York, United States", "64°", "partly_cloudy_day", "Partly Cloudy", here = true),
-    GuidePlace("Paris", "Île-de-France, France", "57°", "rainy", "Light Rain"),
-    GuidePlace("Tokyo", "Japan", "71°", "clear_day", "Clear"),
+    GuidePlace(R.string.brooklyn, R.string.new_york_united_states, "64°", "partly_cloudy_day", R.string.partly_cloudy, here = true),
+    GuidePlace(R.string.paris, R.string.le_de_france_france, "57°", "rainy", R.string.light_rain),
+    GuidePlace(R.string.tokyo, R.string.japan, "71°", "clear_day", R.string.clear_2),
 )
 
 /**
@@ -64,7 +72,8 @@ internal fun GuideHome(
 ) {
     val ui = LocalUi.current
     val topPad = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
-    Box(Modifier.fillMaxSize()) {
+    // (hidden from TalkBack: a practice copy for the fingers; the caption says what each step is)
+    Box(Modifier.fillMaxSize().clearAndSetSemantics {}) {
         // the sky, softly, as Color Style › Weather draws it
         Box(Modifier.fillMaxWidth().height(320.dp).background(Brush.verticalGradient(listOf(Color(0xFF4A78B8).copy(alpha = if (ui.isDark) 0.45f else 0.25f), Color.Transparent))))
         Column(Modifier.fillMaxSize().padding(top = topPad).onGloballyPositioned { onTop(it.boundsInRoot()) }.then(swipe)) {
@@ -74,7 +83,7 @@ internal fun GuideHome(
                         if (place.here) Sym("near_me", 20f, ui.cs.onSurface, Modifier.padding(end = 6.dp))
                         Txt(place.name, 30f, ui.cs.onSurface, ui.extrabold, maxLines = 1)
                     }
-                    Txt(place.detail + " · Updated just now", 13f, ui.cs.onSurfaceVariant, ui.regular, lineHeight = 18f, maxLines = 1)
+                    Txt(place.detail + str(R.string.updated_just_now), 13f, ui.cs.onSurfaceVariant, ui.regular, lineHeight = 18f, maxLines = 1)
                     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         GUIDE_PLACES.forEach { p -> Box(Modifier.size(6.dp).clip(CircleShape).background(ui.cs.onSurface.copy(alpha = if (p === place) 0.8f else 0.25f))) }
                     }
@@ -84,7 +93,7 @@ internal fun GuideHome(
                     Sym(place.sky, 64f, ui.cs.onSurface, Modifier.padding(start = 16.dp))
                 }
                 Txt(place.cond, 22f, ui.cs.onSurface, ui.bold, Modifier.padding(horizontal = 24.dp), maxLines = 1)
-                Txt("Feels like ${place.temp} · H 68° L 52°", 15f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.padding(horizontal = 24.dp, vertical = 2.dp), maxLines = 1)
+                Txt(str(R.string.feels_like_x_h_68_l, place.temp), 15f, ui.cs.onSurfaceVariant, ui.semibold, Modifier.padding(horizontal = 24.dp, vertical = 2.dp), maxLines = 1)
             }
             // two cards, as the real ones sit under the 16 days
             Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -99,7 +108,7 @@ internal fun GuideHome(
                             Sym(icon, 18f, ui.cs.primary, Modifier.padding(end = 8.dp))
                             Txt(title, 13f, ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
                         }
-                        Txt(if (title == "Wind") "12 mph" else "78%", 26f, ui.cs.onSurface, ui.extrabold, Modifier.padding(top = 6.dp), maxLines = 1)
+                        Txt(if (icon == "air") str(R.string.t_12_mph) else "78%", 26f, ui.cs.onSurface, ui.extrabold, Modifier.padding(top = 6.dp), maxLines = 1)
                     }
                 } }
             }
@@ -121,7 +130,7 @@ internal fun GuideSheetView(sheet: GuideSheet, p: Float, onPill: (Rect) -> Unit,
     val ui = LocalUi.current
     val places = remember { mutableStateListOf(*GUIDE_PLACES.drop(1).toTypedArray()) }
     Box(
-        Modifier.fillMaxSize().zIndex(6f)
+        Modifier.fillMaxSize().zIndex(6f).clearAndSetSemantics {}
             .graphicsLayer {
                 translationX = -sheet.side.dx * size.width * (1f - p)
                 translationY = -sheet.side.dy * size.height * (1f - p)
@@ -141,29 +150,29 @@ internal fun GuideSheetView(sheet: GuideSheet, p: Float, onPill: (Rect) -> Unit,
                 ) {
                     // (the real radar's layers, as NOAA's opens (no Snow apart), so the copy follows it: it showed two of four)
                     val layers = com.jlees.miweather.radar.RadarLayer.entries.filter { it != com.jlees.miweather.radar.RadarLayer.SNOW }
-                    ConnectedIconChoice(layers.mapIndexed { i, l -> Triple(i, if (l == com.jlees.miweather.radar.RadarLayer.RAIN) "Precipitation" else l.label, l.icon) }, 0) {}
+                    ConnectedIconChoice(layers.mapIndexed { i, l -> Triple(i, if (l == com.jlees.miweather.radar.RadarLayer.RAIN) str(R.string.precipitation) else l.label, l.icon) }, 0) {}
                 }
             }
             else -> Column(Modifier.fillMaxWidth()) {
                 SheetHeader(sheet.title)
                 Column(Modifier.padding(horizontal = 20.dp)) {
                     if (sheet == GuideSheet.PLACES) {
-                        Txt("My Location", 15f, ui.cs.primary, ui.bold, Modifier.padding(start = 8.dp, top = 8.dp, bottom = 10.dp))
+                        Txt(str(R.string.my_location), 15f, ui.cs.primary, ui.bold, Modifier.padding(start = 8.dp, top = 8.dp, bottom = 10.dp))
                         GuideRow(GUIDE_PLACES.first())
-                        Txt("Your Places", 15f, ui.cs.primary, ui.bold, Modifier.padding(start = 8.dp, top = 20.dp, bottom = 10.dp))
+                        Txt(str(R.string.your_places), 15f, ui.cs.primary, ui.bold, Modifier.padding(start = 8.dp, top = 20.dp, bottom = 10.dp))
                         // the app's own swipe row: left removes it (here the practice place just leaves the list)
                         places.forEachIndexed { i, pl -> key(pl.name) {
                             SwipeActionRow(64.dp, onDelete = { places.remove(pl); onRemove() }, Modifier.then(if (i == 0) Modifier.onGloballyPositioned { onRow(it.boundsInRoot()) } else Modifier)) { GuideRow(pl) }
                         } }
                     } else listOf(
-                        Triple("straighten", "Units", "How temperatures and measures appear"), Triple("cloud", "Forecast", "Where the forecast comes from and how it's summed up"),
-                        Triple("notifications", "Notifications", "How mi. Weather tells you about the weather"), Triple("palette", "Look & Feel", "Colors, UI and haptics"),
+                        Triple("straighten", str(R.string.units), str(R.string.how_temperatures_and_measures_appear)), Triple("cloud", str(R.string.forecast), str(R.string.where_the_forecast_comes_from_and)),
+                        Triple("notifications", str(R.string.notifications), str(R.string.how_mi_weather_tells_you_about)), Triple("palette", str(R.string.look_feel), str(R.string.colors_ui_and_haptics)),
                     ).forEachIndexed { i, (icon, title, sub) -> Box(Modifier.segment(i, 4)) { Item(icon, title, sub, trailing = { Sym("chevron_right", 22f, ui.cs.onSurfaceVariant) }) } }
                 }
             }
         }
         if (sheet == GuideSheet.RADAR) GuideRadarPill(Modifier.align(Alignment.BottomCenter), onPill, pillSwipe)
-        else GuidePill(if (sheet == GuideSheet.PLACES) "Search places" else "Search", Modifier.align(Alignment.BottomCenter), onPill, pillSwipe)
+        else GuidePill(if (sheet == GuideSheet.PLACES) str(R.string.search_places) else str(R.string.search), Modifier.align(Alignment.BottomCenter), onPill, pillSwipe)
     }
 }
 
@@ -218,7 +227,7 @@ private fun GuideRadarPill(modifier: Modifier, onPill: (Rect) -> Unit, swipe: Mo
             .shadow(10.dp, RoundedCornerShape(35.dp)).clip(RoundedCornerShape(35.dp)).background(ui.pillBar).padding(start = 22.dp, end = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Txt("3:40 PM · Now", 14f, ui.cs.onSurface, ui.semibold, maxLines = 1)
+        Txt(str(R.string.t_3_40_pm_now), 14f, ui.cs.onSurface, ui.semibold, maxLines = 1)
     }
 }
 

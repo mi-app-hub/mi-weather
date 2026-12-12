@@ -3,7 +3,7 @@
     <!-- Every connection mi. Weather makes (also in PRIVACY.md and Settings › About › Data Sources): Open-Meteo (forecast,
          best match; air quality and pollen, place search), MET Norway (forecast, for Blend and when Open-Meteo can't be
          had), the US National Weather Service (alerts and the hourly forecast, US places; the country's storm warnings for the radar's map), the Iowa Environmental Mesonet (the radar by default: NOAA NEXRAD and HRRR
-         tiles, lower 48 states), RainViewer (radar frames, tiles and its coverage map, only with Settings › Radar › Source › RainViewer), NOAA GFS on Amazon's open data (the radar's forecast maps: the world's wind, temperature and pressure, the same files for everyone), and GitHub (checking for a newer version, and the detailed offline map when it's downloaded). Each sends only a place's rounded coordinates, the map's area or the name being searched (with the phone's language, for place names in it).
+         tiles, lower 48 states), RainViewer (radar frames, tiles and its coverage map, only with Settings › Radar › Source › RainViewer), NOAA GFS on Amazon's open data (the radar's forecast maps: the world's wind, temperature and pressure, the same files for everyone), and GitHub (checking for a newer version, the detailed offline map when it's downloaded, and a language pack when that language is chosen, checked for a corrected one at most every 12 hours). Each sends only a place's rounded coordinates, the map's area or the name being searched (with the phone's language, for place names in it).
          No accounts, no tracking. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- in-app updates: hand the downloaded release APK to the system installer -->
@@ -21,6 +21,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- setting the background check and the daily alarm again after a restart -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Play (Look & Feel › Weather Effects): the temperature pulled and let go is felt as elastic, taps at set strengths,
+         which Android's plain touch feedback can't do; only with Gesture Haptics on, and the phone's touch vibration -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- More mi. Apps opens the other mi. apps when they're installed (Android 11+ only shows apps listed here) -->
     <queries>
@@ -32,6 +35,8 @@
     </queries>
 
     <application
+        android:name=".WeatherApp"
+        android:supportsRtl="true"
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"

@@ -4,6 +4,16 @@
 // none, then 22 steps each of rain, snow, freezing rain and ice, step k about (2.5 k - 1) dBZ.
 package com.jlees.miweather.radar
 
+/**
+ * The weakest return counted as precipitation (dBZ): NEXRAD's composite also shows what doesn't reach the ground (clouds,
+ * dust, insects, ground clutter, the clear-air echoes of a dry day), as faint speckles and pale blobs that Smooth made into
+ * spots everywhere (the user's report, 2026-12-09: "white blobs" over Ohio on a dry day while the Carolinas had storms).
+ * Below this it's clear sky, in both styles, the card and rain arrival alike; HRRR's forecast is held to the same line so
+ * the timeline doesn't change at now. ponytail: one line for all of it; the lightest snow (5-15 dBZ) goes too. Lower it
+ * if snow is missed, raise it if specks remain.
+ */
+const val NEXRAD_FLOOR_DBZ = 15f
+
 /** NEXRAD's index for an RGB colour, from its table (no two entries alike). */
 private val N0Q_INDEX: Map<Int, Int> by lazy { IEM_N0Q.withIndex().associate { (i, c) -> c to i } }
 /** HRRR REFP's index for an RGB colour. */
@@ -21,7 +31,7 @@ fun n0qDbz(argb: Int): Float? {
  * and snow as one, NOAA's one Precipitation layer.
  */
 fun n0qStrengths(px: IntArray): ByteArray = sameAsLast(px) { p ->
-    val d = n0qDbz(p) ?: return@sameAsLast 0
+    val d = n0qDbz(p)?.takeIf { it >= NEXRAD_FLOOR_DBZ } ?: return@sameAsLast 0
     (255 * ((d - 2) / 58f).coerceIn(0f, 1f)).toInt().toByte()
 }
 
@@ -46,21 +56,37 @@ fun refpReading(argb: Int): Pair<Int, Float>? {
  * snow (snow and ice pellets) is: 0 … 255, on the same scales as the radar's.
  */
 fun refpStrengths(px: IntArray, snow: Boolean?): ByteArray = sameAsLast(px) { p ->
-    val (type, dbz) = refpReading(p) ?: return@sameAsLast 0
+    val (type, dbz) = refpReading(p)?.takeIf { it.second >= NEXRAD_FLOOR_DBZ } ?: return@sameAsLast 0
     val isSnow = type == 1 || type == 3
     // ([snow] null: every kind, each on its own scale, for one precipitation layer)
     if (snow != null && isSnow != snow) 0 else (255 * (if (isSnow) (dbz + 2) / 40f else (dbz - 2) / 58f).coerceIn(0f, 1f)).toInt().toByte()
 }
 
-/** NEXRAD's own colour scale, as a ramp over the radar's strengths (5 to 65 dBZ), for the key. */
+/**
+ * NOAA's pictures as the Original style draws them: what's under [NEXRAD_FLOOR_DBZ] taken out (see-through), NEXRAD's
+ * ([refp] false) or HRRR's ([refp] true). [Tiles] does it when the picture arrives (the "#n0q" / "#refp" mark, [nexradOnly]).
+ */
+fun dropUnderFloor(pixels: IntArray, refp: Boolean) {
+    for (i in pixels.indices) {
+        val p = pixels[i]
+        if (p ushr 24 == 0) continue
+        val d = if (refp) refpReading(p)?.second else n0qDbz(p)
+        if (d == null || d < NEXRAD_FLOOR_DBZ) pixels[i] = 0
+    }
+}
+
+/** A NOAA tile address marked to have what's under the floor taken out when it arrives ([dropUnderFloor]). */
+fun nexradOnly(url: String, refp: Boolean) = url + if (refp) "#refp" else "#n0q"
+
+/** NEXRAD's own colour scale, as a ramp over the radar's strengths (from [NEXRAD_FLOOR_DBZ] to 65 dBZ), for the key. */
 fun n0qRamp(): Ramp {
-    val dbz = intArrayOf(5, 15, 25, 35, 45, 55, 65)
+    val dbz = intArrayOf(15, 20, 25, 35, 45, 55, 65)
     return Ramp(FloatArray(dbz.size) { ((dbz[it] - 2) / 58f).coerceAtMost(1f) }, IntArray(dbz.size) { IEM_N0Q[(dbz[it] + 32) * 2] })
 }
 
 /** HRRR's own rain (or [snow]) colours, as a ramp over the same strengths, for the key. */
 fun hrrrRamp(snow: Boolean): Ramp {
-    val steps = intArrayOf(3, 7, 11, 15, 19, 22)
+    val steps = intArrayOf(7, 10, 13, 16, 19, 22) // (from the floor up: step 7 is about 16.5 dBZ)
     fun at(k: Int) = (2.5f * k - 1).let { d -> if (snow) ((d + 2) / 40f) else ((d - 2) / 58f) }.coerceIn(0f, 1f)
     val pos = steps.map { at(it) }.toFloatArray()
     return Ramp(pos, IntArray(steps.size) { IEM_REFP[(if (snow) 22 else 0) + steps[it]] })

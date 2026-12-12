@@ -7,6 +7,8 @@ import org.junit.Assert.*
 import org.junit.Test
 
 /** The usage rings' counting (ApiUse.kt, OpenMeteoUse.kt). */
+// (under Robolectric: the rings' words come from the app's resources)
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 class UsageTest {
     @Test fun openMeteoWeighsRequestsAsItSays() {
         assertEquals(1f, OpenMeteoUse.weight(5, 7), 0f) // small: one call

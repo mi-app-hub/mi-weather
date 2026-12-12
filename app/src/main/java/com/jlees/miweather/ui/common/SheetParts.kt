@@ -1,6 +1,10 @@
 // Pieces the full-screen sheets (Settings, the pages) share: the search Pill at their bottom, its back swipe, empty states.
 package com.jlees.miweather.ui.common
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+
 import androidx.compose.ui.unit.Dp
 
 import androidx.compose.material3.IconButton
@@ -69,7 +73,7 @@ fun sheetPillSpace(): Dp = SheetPillSpace + WindowInsets.navigationBars.asPaddin
 @Composable
 fun BoxScope.SheetSearchPill(
     value: String, onChange: (String) -> Unit,
-    placeholder: String = "Search",
+    placeholder: String = str(R.string.search),
     menu: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null,
 ) {
     val ui = LocalUi.current
@@ -164,7 +168,7 @@ fun BoxScope.SheetSearchPill(
             Box(Modifier.fillMaxWidth().height(70.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.graphicsLayer { alpha = (1f - m * 2f).coerceIn(0f, 1f) }) {
                     SheetSearchField(value, onChange, placeholder = placeholder, onFocus = { typing = it; if (it) open = false /* typing closes the menu */ }, trailing = menu?.let { {
-                        IconButton(onClick = { open = !open }) { Sym(if (open) "close" else "more_vert", 24f, ui.cs.onSurfaceVariant, label = if (open) "Close menu" else "More options") }
+                        IconButton(onClick = { open = !open }) { Sym(if (open) "close" else "more_vert", 24f, ui.cs.onSurfaceVariant, label = if (open) str(R.string.close_menu) else str(R.string.more_options)) }
                     } })
                 }
                 if (m > 0.5f) Box(Modifier.wrapContentSize(unbounded = true).graphicsLayer { alpha = (m - 0.5f) * 2f }) { back?.morphContent?.invoke() }

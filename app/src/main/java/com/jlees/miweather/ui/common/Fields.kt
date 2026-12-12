@@ -1,6 +1,8 @@
 // Text fields shared by dialogs and sheets.
 package com.jlees.miweather.ui.common
 
+import com.jlees.miweather.R
+
 import androidx.compose.ui.draw.clip
 
 import androidx.compose.foundation.background
@@ -29,7 +31,7 @@ fun ClearButton(visible: Boolean, onClear: () -> Unit) {
         exit = androidx.compose.animation.fadeOut(Motion.exit(100)) + androidx.compose.animation.scaleOut(Motion.exit(100), targetScale = 0.6f),
     ) {
         Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).touchable(onClick = onClear), contentAlignment = Alignment.Center) {
-            Sym("cancel", 20f, ui.cs.onSurfaceVariant, label = "Clear")
+            Sym("cancel", 20f, ui.cs.onSurfaceVariant, label = str(R.string.clear_field))
         }
     }
 }
@@ -38,7 +40,7 @@ fun ClearButton(visible: Boolean, onClear: () -> Unit) {
 @Composable
 fun SheetSearchField(
     value: String, onChange: (String) -> Unit,
-    trailing: (@Composable () -> Unit)? = null, onFocus: (Boolean) -> Unit = {}, autoFocus: Boolean = false, placeholder: String = "Search",
+    trailing: (@Composable () -> Unit)? = null, onFocus: (Boolean) -> Unit = {}, autoFocus: Boolean = false, placeholder: String = str(R.string.search),
 ) {
     val ui = LocalUi.current
     val fr = remember { FocusRequester() }

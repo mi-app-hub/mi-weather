@@ -1,0 +1,35 @@
+name: Request a Language
+description: Ask for mi. Weather in your language.
+labels: ["language"]
+body:
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      description: The language, and the country if it's written differently there (Portuguese, Brazil).
+      placeholder: "French"
+    validations:
+      required: true
+  - type: dropdown
+    id: help
+    attributes:
+      label: Can you help?
+      description: Translations are made for mi. Weather, then read by someone who speaks the language before they ship.
+      options:
+        - "Yes, I can read a translation and fix what's wrong"
+        - "Not right now"
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Words that should stay as they are, or how the weather is usually said where you are.
+  - type: input
+    id: version
+    attributes:
+      label: mi. Weather version
+      description: Filled in when you request from the app (Settings › Language). Otherwise, it's shown under Settings › About › Check for Updates.
+      placeholder: "1.2.0"
+    validations:
+      required: true

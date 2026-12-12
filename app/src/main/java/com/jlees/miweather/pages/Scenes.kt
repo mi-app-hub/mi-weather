@@ -5,6 +5,8 @@
 // redraws without recomposing.
 package com.jlees.miweather.pages
 
+import com.jlees.miweather.R
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -131,7 +133,7 @@ fun WeekRainBars(days: List<Day>, today: LocalDate, u: Units, progress: () -> Fl
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0] // (the day names follow a language change)
     // (full height at 10 mm, or the week's wettest day if more)
     val top = maxOf(10.0, days.maxOfOrNull { it.precip } ?: 0.0)
-    val said = days.joinToString("; ") { d -> "${dayLabel(LocalDate.parse(d.date), today)}: ${u.rainAmount(d.precip)}, ${d.pop}% chance" }
+    val said = days.joinToString("; ") { d -> str(R.string.x_x_x_chance, dayLabel(LocalDate.parse(d.date), today), u.rainAmount(d.precip), d.pop) }
     Row(Modifier.fillMaxWidth().listInset().padding(vertical = 8.dp).clearAndSetSemantics { contentDescription = said }) {
         days.forEach { d ->
             val date = LocalDate.parse(d.date)
@@ -143,8 +145,10 @@ fun WeekRainBars(days: List<Day>, today: LocalDate, u: Units, progress: () -> Fl
                     val amount = (d.precip / top).toFloat().coerceIn(0f, 1f) * size.height * progress()
                     if (amount > 0.5f) drawRoundRect(water, Offset(x, size.height - amount), Size(w, amount), r)
                 }
-                Txt(if (date == today) "Today" else date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, locale), 12f, if (date == today) ui.cs.onSurface else ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
-                Txt(u.rainAmount(d.precip), 11f, ui.cs.onSurface, ui.semibold, maxLines = 1)
+                Txt(if (date == today) str(R.string.today) else date.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, locale), 12f, if (date == today) ui.cs.onSurface else ui.cs.onSurfaceVariant, ui.semibold, maxLines = 1)
+                // (not cut: "0.25 in" lost its unit; the unit goes under the number where it doesn't fit beside it, and only
+                // then is it made smaller, never under 9 sp)
+                Txt(u.rainAmount(d.precip), 11f, ui.cs.onSurface, ui.semibold, maxLines = 2, align = androidx.compose.ui.text.style.TextAlign.Center, minSize = 9f)
                 Txt("${d.pop}%", 11f, ui.cs.onSurfaceVariant, ui.regular, maxLines = 1)
             }
         }
@@ -152,7 +156,8 @@ fun WeekRainBars(days: List<Day>, today: LocalDate, u: Units, progress: () -> Fl
 }
 
 /** The barometer's words at their pressures (hPa), as an old aneroid barometer has them. */
-private val BAROMETER_WORDS = listOf("Stormy" to 965.0, "Rain" to 982.0, "Change" to 999.0, "Fair" to 1016.0, "Very Dry" to 1033.0)
+// (string ids, looked up as the dial's drawn: in the app's language then)
+private val BAROMETER_WORDS = listOf(R.string.stormy to 965.0, R.string.baro_rain to 982.0, R.string.change to 999.0, R.string.baro_fair to 1016.0, R.string.very_dry to 1033.0)
 private const val BARO_LOW = 950.0
 private const val BARO_HIGH = 1050.0
 
@@ -166,7 +171,11 @@ fun Barometer(hpa: Double, before: Double?, progress: () -> Float, diameter: Dp)
     val ui = LocalUi.current
     val text = rememberTextMeasurer()
     val needle = ui.cs.onSurface; val faint = ui.cs.onSurfaceVariant.copy(alpha = 0.45f); val word = ui.cs.onSurfaceVariant
-    Canvas(Modifier.size(diameter).clearAndSetSemantics { }) {
+    // (TalkBack: the word the needle's nearest, as you'd read the dial; the number is said above it)
+    val nearest = str(BAROMETER_WORDS.minBy { kotlin.math.abs(it.second - hpa) }.first)
+    // (the words at the app's Font Size, kept to what fits inside the arc)
+    val scale = ui.fontScale.coerceAtMost(1.4f)
+    Canvas(Modifier.size(diameter).clearAndSetSemantics { contentDescription = nearest }) {
         val start = 150f; val sweep = 240f
         fun angle(p: Double) = start + sweep * ((p - BARO_LOW) / (BARO_HIGH - BARO_LOW)).toFloat().coerceIn(0f, 1f)
         val stroke = size.minDimension * 0.05f; val r = size.minDimension / 2 - stroke
@@ -182,10 +191,10 @@ fun Barometer(hpa: Double, before: Double?, progress: () -> Float, diameter: Dp)
             val a = Math.toRadians(angle(p.toDouble()).toDouble()); val r0 = r - stroke * 0.9f; val r1 = r - stroke * (if (p % 50 == 0) 2f else 1.5f)
             drawLine(word.copy(alpha = 0.6f), Offset(center.x + r0 * cos(a).toFloat(), center.y + r0 * sin(a).toFloat()), Offset(center.x + r1 * cos(a).toFloat(), center.y + r1 * sin(a).toFloat()), 1.5.dp.toPx())
         }
-        val style = TextStyle(fontSize = (size.minDimension / 24f).toSp(), color = word, fontFamily = ui.font, fontWeight = ui.semibold)
+        val style = TextStyle(fontSize = (size.minDimension / 24f * scale).toSp(), color = word, fontFamily = ui.font, fontWeight = ui.semibold)
         for ((w, p) in BAROMETER_WORDS) {
             val a = Math.toRadians(angle(p).toDouble()); val rr = r - stroke * 3.4f
-            val m = text.measure(w, style)
+            val m = text.measure(str(w), style)
             drawText(m, topLeft = Offset(center.x + rr * cos(a).toFloat() - m.size.width / 2, center.y + rr * sin(a).toFloat() - m.size.height / 2))
         }
         fun drawNeedle(p: Double, color: Color, width: Float, at: Float = 1f) {

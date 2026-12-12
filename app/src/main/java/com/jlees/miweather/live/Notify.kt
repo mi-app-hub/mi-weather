@@ -2,6 +2,8 @@
 // for permission the first time one is switched on.
 package com.jlees.miweather.live
 
+import com.jlees.miweather.ui.common.str
+
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -38,14 +40,14 @@ object Notify {
         fun ch(id: String, name: String, desc: String, imp: Int) = NotificationChannel(id, name, imp).apply { description = desc; setShowBadge(false) }
         nm.createNotificationChannels(listOf(
             // warnings people asked for: let them through with sound (Android lets each be quietened on its own)
-            ch(ALERTS, "Severe weather", "Warnings, watches and advisories from the National Weather Service where you are", NotificationManager.IMPORTANCE_HIGH),
-            ch(DAILY, "Daily forecast", "The day ahead, each morning at the time you choose", NotificationManager.IMPORTANCE_DEFAULT),
+            ch(ALERTS, str(R.string.severe_weather), str(R.string.warnings_watches_and_advisories_from_the), NotificationManager.IMPORTANCE_HIGH),
+            ch(DAILY, str(R.string.daily_forecast), str(R.string.the_day_ahead_each_morning_at), NotificationManager.IMPORTANCE_DEFAULT),
             // the weather now, kept in the shade: no sound, no pop-up, no badge
-            ch(CURRENT, "Current conditions", "The weather now where you are, kept up to date", NotificationManager.IMPORTANCE_LOW),
-            ch(RAIN, "Rain soon", "When rain or snow is about to start where you are", NotificationManager.IMPORTANCE_DEFAULT),
-            ch(AIR, "Air quality", "When the air is unhealthy where you are today", NotificationManager.IMPORTANCE_DEFAULT),
-            ch(UV, "UV index", "When UV is very high where you are today", NotificationManager.IMPORTANCE_DEFAULT),
-            ch(POLLEN, "Pollen", "When pollen is high where you are today", NotificationManager.IMPORTANCE_DEFAULT),
+            ch(CURRENT, str(R.string.current_conditions), str(R.string.the_weather_now_where_you_are), NotificationManager.IMPORTANCE_LOW),
+            ch(RAIN, str(R.string.rain_soon), str(R.string.when_rain_or_snow_is_about), NotificationManager.IMPORTANCE_DEFAULT),
+            ch(AIR, str(R.string.air_quality_2), str(R.string.when_the_air_is_unhealthy_where), NotificationManager.IMPORTANCE_DEFAULT),
+            ch(UV, str(R.string.uv_index_2), str(R.string.when_uv_is_very_high_where), NotificationManager.IMPORTANCE_DEFAULT),
+            ch(POLLEN, str(R.string.pollen), str(R.string.when_pollen_is_high_where_you), NotificationManager.IMPORTANCE_DEFAULT),
         ))
     }
 
@@ -106,7 +108,7 @@ object Notify {
                 val now = System.currentTimeMillis()
                 val c = f.current; val cond = com.jlees.miweather.weather.condition(c.code)
                 val day = f.days[com.jlees.miweather.weather.todayIndex(f, now / 1000)]
-                val text = "H ${u.t(day.hi)} L ${u.t(day.lo)} · Feels ${u.t(c.feels)}" +
+                val text = str(R.string.h_x_l_x_feels_x, u.t(day.hi), u.t(day.lo), u.t(c.feels)) +
                     (if (now - f.fetchedAt > 3 * 3_600_000L) " · " + com.jlees.miweather.weather.updatedAgo(f.fetchedAt, now) else "")
                 val n = android.app.Notification.Builder(app, CURRENT)
                     .setSmallIcon(com.jlees.miweather.ui.common.SymbolRes[cond.symbol(c.isDay)] ?: R.drawable.sym_partly_cloudy_day)
@@ -132,7 +134,8 @@ object Notify {
 
 /**
  * Turning a notification on: asks for notifications (Android 13+) with mi.'s question first, then Android's prompt.
- * [onResult] says whether it can work. Refused for good, Android's settings for the app open (the user just switched it on).
+ * [onResult] says whether it can work. Refused for good, mi. says notifications are off and offers Android's notification
+ * settings for the app; back with them on, [onResult] hears yes and the switch goes on.
  */
 @Composable
 fun rememberNotifyAsk(vm: WeatherViewModel): ((onResult: (Boolean) -> Unit) -> Unit) {
@@ -140,16 +143,20 @@ fun rememberNotifyAsk(vm: WeatherViewModel): ((onResult: (Boolean) -> Unit) -> U
     val pending = remember { arrayOfNulls<(Boolean) -> Unit>(1) }
     val ask = com.jlees.miweather.rememberScreenAsk(vm)
     val activity = ctx as? android.app.Activity
+    val toSettings = com.jlees.miweather.location.rememberSettingsAsk(vm)
+    val prompt = remember(activity) { com.jlees.miweather.location.PermissionAsk(vm, activity) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted && activity != null && Build.VERSION.SDK_INT >= 33 && !activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))
-            runCatching { ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) }
-        pending[0]?.invoke(granted); pending[0] = null
+        val waiting = pending[0]; pending[0] = null
+        if (!granted && Build.VERSION.SDK_INT >= 33 && prompt.blocked(Manifest.permission.POST_NOTIFICATIONS))
+            toSettings(str(R.string.notifications_off_title), str(R.string.notifications_off_message),
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName), { Notify.allowed(ctx) }) { waiting?.invoke(it) }
+        else waiting?.invoke(granted)
     }
     return remember(launcher) {
         { onResult ->
             if (Notify.allowed(ctx)) onResult(true)
-            else ask(Ask("Allow Notifications?", "mi. Weather needs to send notifications to tell you about the weather where you are.", "Allow", cancel = "Not Now") {
-                pending[0] = onResult; launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            else ask(Ask(str(R.string.allow_notifications), str(R.string.mi_weather_needs_to_send_notifications), str(R.string.allow), cancel = str(R.string.not_now)) {
+                pending[0] = onResult; prompt.launch(launcher, Manifest.permission.POST_NOTIFICATIONS)
             })
         }
     }
@@ -165,8 +172,8 @@ fun offerExactAlarms(ctx: Context, vm: WeatherViewModel) {
     // (the app's context, not the screen's: the ask outlives a screen made again)
     val app = ctx.applicationContext
     vm.ask = Ask(
-        "Allow Alarms?",
-        "With alarms allowed, the Daily Forecast comes at the minute you choose. Without, it can come up to an hour later.",
-        "Allow", cancel = "Not Now",
+        str(R.string.allow_alarms),
+        str(R.string.with_alarms_allowed_the_daily_forecast),
+        str(R.string.allow), cancel = str(R.string.not_now),
     ) { runCatching { app.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
 }

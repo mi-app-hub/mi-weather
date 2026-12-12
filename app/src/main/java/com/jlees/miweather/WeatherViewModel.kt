@@ -3,6 +3,11 @@
 // adding and removing places (with Undo), My Location, place search, backup and reset.
 package com.jlees.miweather
 
+import com.jlees.miweather.R
+
+import com.jlees.miweather.ui.common.str
+import com.jlees.miweather.ui.common.plural
+
 import android.app.Application
 import kotlinx.coroutines.ensureActive
 import com.jlees.miweather.radar.search
@@ -38,10 +43,12 @@ import java.io.File
 enum class Sheet { NONE, SETTINGS, PAGES }
 
 /** The details a place's numbers open: each with a chart of what's coming and what the number means. */
-enum class Metric(val title: String, val icon: String) {
-    FEELS("Feels Like", "thermostat"), WIND("Wind", "air"), HUMIDITY("Humidity", "humidity_percentage"), UV("UV Index", "clear_day"),
-    PRECIP("Precipitation", "water_drop"), PRESSURE("Pressure", "compress"), VISIBILITY("Visibility", "visibility"),
-    SUN("Sunrise & Sunset", "wb_twilight"), MOON("Moon", "dark_mode"), BEST("Best Time", "schedule"),
+enum class Metric(@androidx.annotation.StringRes private val titleId: Int, val icon: String) {
+    FEELS(R.string.feels_like, "thermostat"), WIND(R.string.wind, "air"), HUMIDITY(R.string.humidity, "humidity_percentage"), UV(R.string.uv_index, "clear_day"),
+    PRECIP(R.string.precipitation, "water_drop"), PRESSURE(R.string.pressure, "compress"), VISIBILITY(R.string.visibility, "visibility"),
+    SUN(R.string.sunrise_sunset, "wb_twilight"), MOON(R.string.moon, "dark_mode"), BEST(R.string.best_time, "schedule");
+    // (looked up when shown, so it's in the app's language as it is then)
+    val title: String get() = str(titleId)
 }
 
 /** A page in the pages sheet; they stack, and Back (or the back arrow) goes down a level. */
@@ -52,7 +59,8 @@ sealed interface Page {
     data object AddPlace : Page
     /** The rain radar (the Pill's left button, a swipe up). */
     data object Radar : Page
-    data class Hourly(val place: String) : Page
+    /** [at]: the hour tapped (unix seconds): the list opens at it. */
+    data class Hourly(val place: String, val at: Long? = null) : Page
     data class DayPage(val place: String, val date: String) : Page
     data class Detail(val place: String, val metric: Metric) : Page
     /** [pollen]: opened at the pollen (the Pollen card). */
@@ -67,7 +75,7 @@ sealed interface Page {
  */
 data class Ask(
     val title: String, val message: String, val confirm: String? = null, val destructive: Boolean = false,
-    val cancel: String = "Cancel", val below: (@androidx.compose.runtime.Composable (close: () -> Unit) -> Unit)? = null,
+    val cancel: String = str(R.string.cancel), val below: (@androidx.compose.runtime.Composable (close: () -> Unit) -> Unit)? = null,
     /** Cancel, the scrim or Back: a question waiting on the answer hears "no" (a permission ask's switch stays as it was). */
     val onCancel: () -> Unit = {},
     val onConfirm: () -> Unit = {},
@@ -119,6 +127,8 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
     var query by mutableStateOf("")
     var found by mutableStateOf<List<Place>>(emptyList()); private set
     var searching by mutableStateOf(false); private set
+    /** The last search couldn't reach Open-Meteo: what's found is the map's own cities (said, with Try Again). */
+    var searchFailed by mutableStateOf(false); private set
     var ask by mutableStateOf<Ask?>(null)
     /** How open the place showing's header is (1 scrolled to the top … 0 folded): the living sky fades with it, moving on as it does. */
     var headerShown by androidx.compose.runtime.mutableFloatStateOf(1f)
@@ -156,10 +166,15 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
             (listOf(settingsSaver!!, places.saver) + store.savers).forEach { it.launchIn(viewModelScope) }
             ready = true
             waiting.forEach { it() }; waiting.clear()
-            if (data.store.keptAside) { Notices.show("Couldn't read some saved data. It was kept aside", long = true); data.store.keptAside = false } // (said once a process)
+            if (data.store.keptAside) { Notices.show(str(R.string.couldn_t_read_some_saved_data), long = true); data.store.keptAside = false } // (said once a process)
             if (visible) opened()
             whatsNew.checkAtLaunch()
             updater.checkQuietly()
+            // (the language in use brought up to date when its pack changed on GitHub: put to use where it is, and said)
+            launch { withContext(Dispatchers.IO) { com.jlees.miweather.data.Languages.refresh(getApplication()) }?.let { lang ->
+                Notices.show(str(R.string.x_was_updated, lang.name), done = true)
+                com.jlees.miweather.widgets.Widgets.updateAll(getApplication()); com.jlees.miweather.live.Notify.refreshCurrent(getApplication())
+            } }
             Background.schedule(getApplication(), settings, places.places)
             // (widgets never update on a timer: brought up to date with what's saved each time the app starts)
             com.jlees.miweather.widgets.Widgets.updateAll(getApplication())
@@ -184,6 +199,9 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         if (s.tempUnit != before.tempUnit) com.jlees.miweather.widgets.Widgets.updateAll(getApplication())
         // another radar source (here, Reset or a restore): what's kept from the other source goes, never shown with this one
         if (s.radarSource != before.radarSource) com.jlees.miweather.radar.smooth.Blobs.forget()
+        // (switched to RainViewer: its frame list, fresh, before the arrival below asks for it)
+        if (s.radarSource != before.radarSource && s.radarSource == com.jlees.miweather.data.RadarSource.RAINVIEWER)
+            viewModelScope.launch { refreshRainViewerList(); place?.let { checkArrival(it) } }
         // Rain Arrival switched, or another source: what was read goes, and the place showing is asked afresh
         if (s.rainArrival != before.rainArrival || s.radarSource != before.radarSource) {
             arrivalJobs.values.forEach { it.cancel() }; arrivalJobs.clear(); arrivals.clear(); arrivalAsked.clear(); place?.let { checkArrival(it) }
@@ -249,11 +267,22 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
             // it's the source)
             if (settings.radarSource == com.jlees.miweather.data.RadarSource.NOAA) {
                 place?.let { p -> if (com.jlees.miweather.radar.inUs(p.lon, p.lat)) com.jlees.miweather.radar.UsRadar.times() }
-            } else if (store.radar.let { it == null || System.currentTimeMillis() - it.fetchedAt > RADAR_EVERY_MS })
-                withContext(Dispatchers.IO) { runCatching { RainViewer.frames() } }.onSuccess { store.radar = it }
+            } else refreshRainViewerList()
             // (the radar's frames to hand: when rain the radar sees reaches the place showing)
             place?.let { checkArrival(it) }
         }
+    }
+
+    /**
+     * RainViewer's frame list, when it's missing or 10 minutes old (its rule): as the app opens with RainViewer the source,
+     * and when the source is switched to it (the card's Use RainViewer, Settings), or the card sat on "Loading radar…"
+     * until the app was opened again. A failure says so on the card (RainViewerReach).
+     */
+    private suspend fun refreshRainViewerList() {
+        if (store.radar.let { it != null && System.currentTimeMillis() - it.fetchedAt <= RADAR_EVERY_MS }) return
+        withContext(Dispatchers.IO) { runCatching { RainViewer.frames() } }
+            .onSuccess { store.radar = it; com.jlees.miweather.radar.RainViewerReach.failed = false }
+            .onFailure { com.jlees.miweather.radar.RainViewerReach.failed = true }
     }
 
     /** The radar's rain arrival by place (Home Page › Rain Arrival), as last worked out. */
@@ -317,15 +346,16 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
      * fetched again once this one's done, as the place is then, so a new fix for My Location is never lost behind a
      * fetch for where it was).
      */
-    private suspend fun fetch(p: Place, force: Boolean): Boolean {
+    private suspend fun fetch(p: Place, force: Boolean, pulled: Boolean = false): Boolean {
         if (!fetching.add(p.id)) { again += p.id; return false }
-        try { return fetchNow(p, force) } finally {
+        try { return fetchNow(p, force, pulled) } finally {
             fetching.remove(p.id)
             if (again.remove(p.id)) places[p.id]?.let { viewModelScope.launch { fetch(it, force = false) } }
         }
     }
 
-    private suspend fun fetchNow(p: Place, force: Boolean): Boolean {
+    /** [pulled]: asked for by hand (pull to refresh, Try Again), so a failure is always said. */
+    private suspend fun fetchNow(p: Place, force: Boolean, pulled: Boolean): Boolean {
         val now = System.currentTimeMillis()
         if (!force && (failed[p.id]?.second ?: 0L) > now) return false
         val r = withContext(Dispatchers.IO) { runCatching { fetchForecast(p, store, force, settings.forecastModel == ForecastModel.BLEND) } }
@@ -337,9 +367,10 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
                 store.keptFrom(p.id, it)
                 val n = (failed[p.id]?.first ?: 0) + 1
                 failed[p.id] = n to now + backoffMs(n)
-                // said once per run of failures, when the forecast on screen is this place's
-                if (n == 1 && p.id == place?.id && store.forecasts[p.id] != null)
-                    Notices.current = Undo(com.jlees.miweather.weather.Http.failure("api.open-meteo.com", "Open-Meteo"), action = "Try Again", ok = false, ms = 6000) { pullRefresh() }
+                // said once per run of failures, when the forecast on screen is this place's; asked for by hand, every
+                // time (a second pull that failed said nothing)
+                if ((n == 1 || pulled) && p.id == place?.id && store.forecasts[p.id] != null)
+                    Notices.current = Undo(com.jlees.miweather.weather.Http.failure("api.open-meteo.com", str(R.string.open_meteo)), action = str(R.string.try_again), ok = false, ms = 6000) { pullRefresh() }
             }
         // (the alerts whatever became of the forecast: the NWS doesn't depend on Open-Meteo)
         val extras = withContext(Dispatchers.IO) { fetchExtras(p, store, force, airToo = r.isSuccess) }
@@ -367,7 +398,7 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         // (moved, the forecast showing is the old spot's: its 15 minutes don't hold the new one back)
         if (wait > 0 && f != null && p.id !in store.movedAway) {
             val mins = ((wait + 59_999) / 60_000).toInt()
-            Notices.show("${updatedAgo(f.fetchedAt, System.currentTimeMillis())}. Refresh again in $mins min")
+            Notices.show(str(R.string.x_refresh_again_in_x_min, updatedAgo(f.fetchedAt, System.currentTimeMillis()), mins))
             return@launch
         }
         // (a new fix only once a refresh is going ahead: before, a fix that moved fetched anyway while the notice said to wait)
@@ -375,7 +406,7 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         // (the fix first: a move fetches the new spot itself, so the spinner covers it, and nothing's asked for where it was)
         if (p.here && Locate.allowed(getApplication())) relocate(quiet = true).join()
         failed.remove(p.id)
-        if (stillFor(p, places[p.id])) fetch(p, force = true)
+        if (stillFor(p, places[p.id])) fetch(p, force = true, pulled = true)
         refreshing = false
     }
 
@@ -389,7 +420,7 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         val due = places.places.filter { it.id in store.movedAway || refreshWaitMs(store.forecasts[it.id]?.fetchedAt, now) == 0L }
         if (due.isEmpty()) {
             val wait = soonestRefreshMs(places.places.map { store.forecasts[it.id]?.fetchedAt }, now)
-            Notices.show(if (wait == null) "No places to refresh yet" else "Every place is up to date. Refresh again in ${(wait + 59_999) / 60_000} min")
+            Notices.show(if (wait == null) str(R.string.no_places_to_refresh_yet) else str(R.string.every_place_is_up_to_date, (wait + 59_999) / 60_000))
             return@launch
         }
         // (a new fix only once it's refreshing at all: moved, My Location is fetched at once, which a refusal mustn't do)
@@ -404,35 +435,64 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         }
         refreshing = false
         val fresh = places.places.size - due.size
-        fun n(k: Int) = if (k == 1) "1 place" else "$k places"
+        fun n(k: Int) = plural(R.plurals.places, k)
         Notices.show(when {
-            ok < due.size -> "Refreshed ${ok} of ${n(due.size)}. Try again in a moment"
-            fresh > 0 -> "Refreshed ${n(ok)}. The rest are up to date"
-            else -> "Refreshed ${n(ok)}"
+            ok < due.size -> str(R.string.refreshed_x_of_x_try_again, ok, n(due.size))
+            fresh > 0 -> str(R.string.refreshed_x_the_rest_are_up, n(ok))
+            else -> str(R.string.refreshed_x, n(ok))
         }, done = ok == due.size)
     }
 
     // ---- places
 
-    /** Adds [p] (from search), fetches it and shows it on the home page; already saved, it's just shown. */
+    /**
+     * Adds [p] (from search), fetches it and shows it on the home page; already saved, it's just shown. Saved at once
+     * (the user's call, 2026-12-09), its notice with Undo, which takes it away again and goes back to the place before.
+     */
     fun add(p: Place) {
+        val before = placeId
         val added = places.add(p)
-        if (added) Notices.show("Added ${p.name}", done = true)
+        if (added) Notices.current = Undo(str(R.string.added_x, p.name), ok = true) {
+            if (places.remove(p.id) >= 0) { if (placeId == p.id) placeId = before?.takeIf { places[it] != null } ?: places.places.firstOrNull()?.id; placeJumps++; placesChanged() }
+        }
         query = ""; found = emptyList()
         open(p.id)
         viewModelScope.launch { fetch(p, force = true) }
         if (added) placesChanged()
     }
 
-    /** Removes a place, with Undo (what was fetched for it stays until the notice goes, then it's let go). */
+    /** The places removed under the Undo showing, each with where it was then: a second removal joins them. */
+    private val undoable = ArrayList<Pair<Place, Int>>()
+
+    /**
+     * Removes a place, with Undo (what was fetched for it stays until the notice goes, then it's let go). Removed while
+     * another's Undo is up, the two go under one ("Removed 2 places · Undo"), bringing all back: a second Undo took the
+     * first's place, and that place was gone for good.
+     */
     fun remove(p: Place) {
         val at = places.remove(p.id)
         if (at < 0) return
         if (placeId == p.id) placeId = places.places.getOrNull(maxOf(0, at - 1))?.id
         placeJumps++ // the pages shift: the home page goes to the place showing
-        Notices.current = Undo("Removed ${p.name}") { places.put(p, at); placeJumps++; placesChanged() }.also { removed[p.id] = it }
+        if (removed.values.none { it === Notices.current }) undoable.clear()
+        undoable += p to at
+        val gone = undoable.toList()
+        // (in place of whatever's up, never waiting behind it: while it waited, the place's data was let go)
+        Notices.swap(Undo(if (gone.size == 1) str(R.string.removed_x, p.name) else plural(R.plurals.removed_places, gone.size)) {
+            // (the last removed back first: each at the place it had when it went, as the list was then)
+            gone.asReversed().forEach { (q, i) -> places.put(q, i) }; undoable.clear(); placeJumps++; placesChanged()
+        }.also { removed[p.id] = it })
         placesChanged()
     }
+
+    /** A place in Your Places moved from row [from] to [to] (counted among the saved ones, under My Location). */
+    fun moveSaved(from: Int, to: Int) {
+        val top = if (places.places.firstOrNull()?.here == true) 1 else 0
+        places.move(from + top, to + top)
+    }
+
+    /** Your places' order settled (a drag let go, or TalkBack's Move up / Move down): the widgets and checks follow. */
+    fun placesMoved() { placeJumps++; placesChanged() } // (the pages reorder: the home page stays on the place showing)
 
     /** [p] to the top of your places: the one the widgets show (under My Location, pinned above everything). */
     fun moveToTop(p: Place) {
@@ -442,7 +502,7 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         if (i <= top) return
         places.move(i, top)
         placeJumps++ // the pages reorder: the home page stays on the place showing
-        Notices.show("Moved ${p.name} to the top")
+        Notices.show(str(R.string.moved_x_to_the_top, p.name))
         placesChanged()
     }
 
@@ -469,7 +529,7 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         locating = true
         val p = withContext(Dispatchers.IO) { Locate.here(getApplication(), places[Locate.ID]) }
         locating = false
-        if (p == null) { if (!quiet) Notices.show(if (Locate.on(getApplication())) "Couldn't find your location" else "Turn on Location to find where you are"); return@launch }
+        if (p == null) { if (!quiet) Notices.show(if (Locate.on(getApplication())) str(R.string.couldn_t_find_your_location) else str(R.string.turn_on_location_to_find_where)); return@launch }
         val had = places[Locate.ID]
         // (a quiet refresh never brings back a My Location removed meanwhile)
         if (had == null) { if (!quiet) add(p); return@launch }
@@ -539,24 +599,30 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         query = q
         searchJob?.cancel()
         val key = q.trim().lowercase()
-        if (key.length < 2) { found = emptyList(); searching = false; return }
-        searched[key]?.let { found = it; searching = false; return }
+        if (key.length < 2) { found = emptyList(); searching = false; searchFailed = false; return }
+        searched[key]?.let { found = it; searching = false; searchFailed = false; return }
         searching = true
         searchJob = viewModelScope.launch {
             delay(350)
             // Open-Meteo's places; when it has none, can't be reached or refuses (or with sample data), the map's own
             // cities, on the phone (Basemap.search)
             var fromOpenMeteo = false
+            var failed = false
             val r = withContext(Dispatchers.IO) {
-                runCatching { OpenMeteo.search(q.trim()) }.getOrNull()?.takeIf { it.isNotEmpty() }?.also { fromOpenMeteo = true }
+                runCatching { OpenMeteo.search(q.trim()) }.onFailure { failed = true }.getOrNull()?.takeIf { it.isNotEmpty() }?.also { fromOpenMeteo = true }
                     ?: com.jlees.miweather.radar.Basemaps.get(getApplication())?.search(q)
             }
             found = r.orEmpty()
+            // (unreachable, not "No Matches": the list says the online search failed, with Try Again)
+            searchFailed = failed
             // (only Open-Meteo's answers kept: the map's own cities stood in while it couldn't be reached)
             if (r != null && fromOpenMeteo) searched[key] = r
             searching = false
         }
     }
+
+    /** Try Again on a search that couldn't reach Open-Meteo: asked again now. */
+    fun searchAgain() { searchFailed = false; search(query) }
 
     // ---- pages
 
@@ -566,6 +632,9 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         else { pages = listOf(p); pagesUp = up }
         sheet = Sheet.PAGES
     }
+
+    /** [p] in place of the page on top (the Day page stepping to the day before or after). */
+    fun replacePage(p: Page) { if (pages.isNotEmpty()) pages = pages.dropLast(1) + p }
 
     /** Down a level; from the first page, the sheet closes (App slides it away). */
     fun back() {
@@ -595,13 +664,13 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
         updateSettings { allowed }
         val n = places.places.size - before
         val dropped = when {
-            imported.anyNotice && !allowed.anyNotice -> ". Turn notifications on again to allow them"
-            imported.backgroundLocation && !allowed.backgroundLocation -> ". Turn on Update My Location again to allow it"
+            imported.anyNotice && !allowed.anyNotice -> str(R.string.turn_notifications_on_again_to_allow)
+            imported.backgroundLocation && !allowed.backgroundLocation -> str(R.string.turn_on_update_my_location_again)
             // (the other phone's My Location isn't brought over: said, as notices go by it)
-            b.places.any { it.id == Locate.ID } && places[Locate.ID] == null -> ". Add My Location from Places to use it here"
+            b.places.any { it.id == Locate.ID } && places[Locate.ID] == null -> str(R.string.add_my_location_from_places_to)
             else -> ""
         }
-        Notices.show((when (n) { 0 -> "Restored settings"; 1 -> "Restored 1 place"; else -> "Restored $n places" }) + dropped, done = true)
+        Notices.show((when (n) { 0 -> str(R.string.restored_settings); else -> plural(R.plurals.restored_places, n) }) + dropped, done = true)
         if (placeId == null) placeId = places.places.firstOrNull()?.id
         placesChanged()
         refreshSoon()
@@ -610,8 +679,8 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
     /** Back to the defaults; the hidden state (the walkthrough seen, this phone's marks) stays. */
     fun resetSettings() {
         // (as any change: the background check, Current Conditions and the widgets follow)
-        updateSettings { Settings(walkthroughSeen = walkthroughSeen, lastPlace = lastPlace, lastUpdateCheck = lastUpdateCheck, lastSeenVersion = lastSeenVersion, cardOrder = cardOrder) }
-        Notices.show("Settings reset", done = true)
+        updateSettings { Settings(walkthroughSeen = walkthroughSeen, lastPlace = lastPlace, lastUpdateCheck = lastUpdateCheck, lastSeenVersion = lastSeenVersion, cardOrder = cardOrder, permissionsAsked = permissionsAsked) } // (which permissions were asked is the phone's, not a setting)
+        Notices.show(str(R.string.settings_reset), done = true)
     }
 
     /** Wipe All Data: places, saved forecasts and settings are deleted, and the app starts again fresh. */

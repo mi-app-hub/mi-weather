@@ -43,7 +43,9 @@ kilometre, or the name you type to find a place. No account, no cookies, no devi
   each 3 hours shown (the same files for everyone, nothing about you or where you are).
 - **GitHub**: checking for a newer version of mi. Weather (at most every 12 hours, and when you tap Check for
   Updates), downloading it if you choose Install, and that version's release notes for What's New. It also serves the
-  detailed offline map, only when you download it (Settings › Radar › Map).
+  detailed offline map, only when you download it (Settings › Radar › Map), and a language pack, only when you choose
+  that language (Settings › Language); with one in use, the list of language packs, at most every 12 hours, to fetch
+  a corrected one.
 
 While mi. Weather is closed it checks only when something needs it: about every 30 minutes with Severe Weather or Rain
 Soon on, hourly for a widget (Settings › Notifications › Background Updates; your top place's forecast) or the Current
@@ -71,6 +73,8 @@ part of Android (AICore). The forecast it reads never leaves your phone for it.
   forecast comes within the hour after instead.
 - **Run at startup:** to set the background check and the morning alarm again after a restart.
 - **Install apps:** asked by Android the first time you install an update from inside mi. Weather.
+- **Vibration:** so pulling the temperature about and letting it go feels like elastic (Look & Feel › Weather Effects ›
+  Play). Off with Gesture Haptics, or your phone's own touch vibration.
 
 ## Children
 
