@@ -316,6 +316,24 @@ class StoresTest {
         assertEquals(listOf(OPEN_METEO), best.forecast.sources)
     }
 
+    @Test fun theSourcesAreAskedAtOnceNotOneAfterAnother() {
+        // each source waits to see the other started: asked one after another, they'd wait out the timeout and fail
+        fun both() = java.util.concurrent.CountDownLatch(2)
+        fun java.util.concurrent.CountDownLatch.meet() { countDown(); check(await(5, java.util.concurrent.TimeUnit.SECONDS)) { "asked one after another" } }
+        val f = om()
+        val one = both()
+        val r = fetchForecast(paris, ForecastStore(JsonStore(dir())), false, blend = true, now = nowMs, limited = false,
+            openMeteo = { one.meet(); f }, fetchOthers = { _, _, _ -> one.meet(); met(f.hours.map { it.time }) })!!
+        assertEquals(listOf(OPEN_METEO, MET_NORWAY), r.forecast.sources)
+        val two = both()
+        val o = com.jlees.miweather.weather.freshOthers(nyc, OtherForecasts(), nowMs, { two.meet(); emptyList() }, { _, _ -> two.meet(); Triple("u", null, emptyList()) })
+        assertEquals(nowMs, o.metAt); assertEquals(nowMs, o.nwsAt)
+        val three = both()
+        val e = com.jlees.miweather.weather.fetchExtras(nyc, ForecastStore(JsonStore(dir())), false, nowMs,
+            air = { three.meet(); com.jlees.miweather.weather.Air(nowMs, 10, 10, null, null, null, null, null, null) }, alerts = { three.meet(); com.jlees.miweather.weather.Alerts(nowMs, emptyList()) })
+        assertNotNull(e.air); assertNotNull(e.alerts)
+    }
+
     @Test fun aBackupsSettingsKeepThisPhonesOwnState() {
         val here = Settings(lastPlace = "om:1", lastSeenVersion = 7, lastUpdateCheck = 99)
         val b = Settings(lastPlace = "om:2", lastSeenVersion = 3, lastUpdateCheck = 1, cornerRadius = 99, rainSoon = true)

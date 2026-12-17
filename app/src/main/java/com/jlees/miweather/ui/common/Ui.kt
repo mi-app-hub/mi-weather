@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.foundation.background
+import androidx.compose.foundation.progressSemantics
 
 import androidx.compose.ui.Alignment
 
@@ -340,6 +341,20 @@ fun animationsOff(): Boolean {
     if (!AnimationScale.read) AnimationScale.refresh(ctx)
     return AnimationScale.off
 }
+
+/**
+ * Something's working: Material's spinner, or with Remove animations on a still three-quarter ring (a loop of ours stays
+ * still then, as [animationsOff] says; the turning spinner ignored it).
+ */
+@Composable
+fun Spinner(modifier: Modifier = Modifier, color: androidx.compose.ui.graphics.Color = androidx.compose.material3.ProgressIndicatorDefaults.circularColor, strokeWidth: androidx.compose.ui.unit.Dp = 2.dp) =
+    // (still: drawn, told to TalkBack as in progress as the turning one is; a determinate one at 0.75 was read "75%")
+    if (animationsOff()) androidx.compose.foundation.Canvas(modifier.progressSemantics()) {
+        val w = strokeWidth.toPx(); val inset = w / 2
+        drawArc(color, -90f, 270f, false, androidx.compose.ui.geometry.Offset(inset, inset), androidx.compose.ui.geometry.Size(size.width - w, size.height - w),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+    }
+    else androidx.compose.material3.CircularProgressIndicator(modifier, color = color, strokeWidth = strokeWidth)
 
 /** Android's "Remove animations", read once for the app and again each time it comes back to the front ([refresh], from MainActivity.onResume). */
 object AnimationScale {

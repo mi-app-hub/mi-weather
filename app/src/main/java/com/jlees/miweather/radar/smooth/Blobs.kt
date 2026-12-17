@@ -131,19 +131,15 @@ class TileLayer(
 )
 
 /**
- * One frame: its [time], the [layers] read for it, and how their fields (0 … 255 a cell, null where they couldn't be
- * read) make the frame's ([combine]; with one layer, it alone). [carried] above 0: a moment ahead, the last radar frame
- * carried on, that much of it, the rest from the layers (a forecast; none: all carried).
+ * One frame: its [time] and the [layer] read for it (none: carried on alone). [carried] above 0: a moment ahead, the last
+ * radar frame carried on, that much of it, the rest from the layer (a forecast; none: all carried).
  */
-class FrameSpec(
-    val time: Long, val layers: List<TileLayer>, val carried: Float = 0f,
-    val combine: ((List<FloatArray?>, Area, Int, Int) -> FloatArray?)? = null,
-) {
-    /** What it's made from (its layers' readings and pictures): the same key, the same frame (by [tileKey]: NOAA's frame
+class FrameSpec(val time: Long, val layer: TileLayer?, val carried: Float = 0f) {
+    /** What it's made from (its layer's readings and pictures): the same key, the same frame (by [tileKey]: NOAA's frame
      * changing address at 30 minutes old was made again, its motion too). */
     // (and its zoom: a frame read at the level below, the quick look's, matched the full set's and was kept as sharp, zoomed
     // in where both sets' cells are alike, found 2026-12-06)
-    val key: String = layers.joinToString("|") { it.kind + "@" + it.z + "@" + tileKey(it.url(0, 0, 0)) } + if (carried > 0f) "~$time~$carried" else ""
+    val key: String = layer?.let { it.kind + "@" + it.z + "@" + tileKey(it.url(0, 0, 0)) }.orEmpty() + if (carried > 0f) "~$time~$carried" else ""
 }
 
 /**
@@ -272,7 +268,8 @@ object Blobs {
             val span = cols / ((area.right - area.left) * n * l.size)
             // how many pixels the source's own detail spans at tile [k] (HRRR's 3 km; else a pixel), by the tile's own
             // latitude: the same tile is the same whatever area asks for it
-            fun px(k: Int) = maxOf(1f, (l.nativeKm / (40_075.0 * cos(Math.toRadians(latOf((ty0 + k / tw + 0.5) / n))) / (n * l.size))).toFloat())
+            fun pxKm(k: Int) = 40_075.0 * cos(Math.toRadians(latOf((ty0 + k / tw + 0.5) / n))) / (n * l.size)
+            fun px(k: Int) = maxOf(1f, (l.nativeKm / pxKm(k)).toFloat())
             // (a storm's core smoothed fully once the detail spans a cell and a half, as Smooth has it: zoomed in, or HRRR's)
             fun full(k: Int) = span * px(k) >= 1.5
             fun key(k: Int) = l.kind + "@" + tileKey(l.url(l.z, (tx0 + k % tw).mod(n), ty0 + k / tw)) + if (full(k)) "#full" else ""
@@ -290,7 +287,7 @@ object Blobs {
             }
             val grid = coroutineScope { (0 until tw * th).map { k -> async { if (reads[k]) raw(l, (tx0 + k % tw).mod(n), ty0 + k / tw) else null } }.awaitAll() }
             currentCoroutineContext().ensureActive()
-            for (k in 0 until tw * th) if (smooth[k] == null) smooth[k] = SmoothTiles.of(key(k), grid, tw, th, k % tw, k / tw, l.size, spread(px(k)), if (full(k)) 1f else inner(px(k)))
+            for (k in 0 until tw * th) if (smooth[k] == null) smooth[k] = SmoothTiles.of(key(k), grid, tw, th, k % tw, k / tw, l.size, spread(px(k)), if (full(k)) 1f else inner(px(k)), pxKm(k))
             // where the area's corner is among the tiles' pixels, and a cell's size in them
             val ox = area.left * n * l.size - tx0.toDouble() * l.size; val oy = area.top * n * l.size - ty0.toDouble() * l.size
             val step = 1 / span
@@ -308,16 +305,11 @@ object Blobs {
             return field to tiles.none { it == null }
         }
 
-        // one frame from its layers, and whether all its pictures were there (no layers: nothing of its own)
+        // one frame from its layer, and whether all its pictures were there (no layer: nothing of its own)
         suspend fun read(i: Int): Pair<ByteArray?, Boolean> {
             currentCoroutineContext().ensureActive() // given up on (the map moved on): stop
             val spec = frames[i]
-            if (spec.layers.isEmpty()) return null to true
-            val combine = spec.combine
-            if (combine == null || spec.layers.size < 2) return layer(spec.layers[0])
-            val parts = spec.layers.map { layer(it) }
-            val made = combine(parts.map { (f) -> FloatArray(f.size) { (f[it].toInt() and 0xFF).toFloat() } }, area, cols, rows) ?: return null to false
-            return bytes(made) to parts.all { it.second }
+            return spec.layer?.let { layer(it) } ?: (null to true)
         }
 
         // ---- what's here already
@@ -351,7 +343,7 @@ object Blobs {
         val radarOrder = (now downTo 0).filter(wanted)
         val aheadOrder = (now + 1 until frames.size).filter(wanted)
         val f0 = focus.coerceIn(0, frames.lastIndex)
-        val asked = (radarOrder + aheadOrder.filter { frames[it].layers.isNotEmpty() }).sortedBy { abs(it - f0) * 2 + if (it > f0) 1 else 0 }
+        val asked = (radarOrder + aheadOrder.filter { frames[it].layer != null }).sortedBy { abs(it - f0) * 2 + if (it > f0) 1 else 0 }
         val gate = Semaphore(3)
         val jobs = java.util.concurrent.ConcurrentHashMap<Int, Deferred<Pair<ByteArray?, Boolean>>>()
         fun start(i: Int) { jobs[i] = async { gate.withPermit { read(i) } } }
@@ -415,12 +407,12 @@ object Blobs {
         val step = if (now >= 1) (times[now] - times[now - 1]).coerceAtLeast(60) else 600L
         val head = heading(movesRead(held, now).map { moves[it]!! }) ?: noMove
         val atNow = rainAt?.invoke(times[now])
-        if (aheadOrder.any { frames[it].layers.isNotEmpty() }) rest.await()
+        if (aheadOrder.any { frames[it].layer != null }) rest.await()
         for (i in now + 1 until frames.size) {
             val spec = frames[i]
             val before = (times[i - 1] - times[now]).toFloat() / step; val steps = (times[i] - times[now]).toFloat() / step
             // (carried on from a frame carried on: its move is the heading itself)
-            val carriedOnly = spec.layers.isEmpty() && (i - 1 == now || frames[i - 1].layers.isEmpty())
+            val carriedOnly = spec.layer == null && (i - 1 == now || frames[i - 1].layer == null)
             if (carriedOnly) moves[i - 1] = FloatArray(bx * by) { head.first[it] * (steps - before) } to FloatArray(bx * by) { head.second[it] * (steps - before) }
             if (fields[i] != null || only?.invoke(i) == false) continue // (standing in already, or not this time: held below)
             val got = jobs[i]?.await()

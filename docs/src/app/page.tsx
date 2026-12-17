@@ -22,7 +22,7 @@ export default function Home() {
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-container text-on-primary-container text-[10px] sm:text-xs font-bold tracking-widest uppercase mb-6 border border-primary/20">
                <Sparkles size={14} />
-               Coming Soon · For Android
+               Free · Open Source · For Android
             </div>
             <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tighter mb-6 leading-[1.1]">
               Your sky, <span className="text-primary italic">in full</span>.
@@ -188,14 +188,14 @@ export default function Home() {
            <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-tertiary rounded-full blur-[120px]" />
         </div>
         <div className="max-w-3xl mx-auto px-6 text-center relative z-10">
-          <h2 className="text-4xl sm:text-6xl font-extrabold mb-8 tracking-tighter">Coming soon.</h2>
+          <h2 className="text-4xl sm:text-6xl font-extrabold mb-8 tracking-tighter">Get mi. Weather.</h2>
           <p className="text-lg sm:text-xl opacity-70 mb-12 font-medium">
-            mi. Weather isn&apos;t released yet. The first release will be on GitHub; until then, you can build it from source.
+            Free and open source. Download the APK from GitHub and open it; mi. Weather keeps itself up to date from there.
           </p>
           <div className="flex flex-col items-center gap-6">
-             <a href={GITHUB_URL} className="group flex items-center gap-4 bg-primary text-on-primary px-8 py-4 sm:px-12 sm:py-6 rounded-2xl sm:rounded-3xl font-black text-xl sm:text-2xl hover:scale-105 active:scale-95 transition-all shadow-2xl shadow-primary/30">
+             <a href={`${GITHUB_URL}/releases/latest`} className="group flex items-center gap-4 bg-primary text-on-primary px-8 py-4 sm:px-12 sm:py-6 rounded-2xl sm:rounded-3xl font-black text-xl sm:text-2xl hover:scale-105 active:scale-95 transition-all shadow-2xl shadow-primary/30">
                <Download size={28} />
-               View on GitHub
+               Download APK
              </a>
              <span className="text-sm opacity-40 font-bold tracking-widest uppercase">Requires Android 8.0+</span>
           </div>

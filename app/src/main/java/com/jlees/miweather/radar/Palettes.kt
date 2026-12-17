@@ -7,7 +7,6 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import com.jlees.miweather.data.RadarColors
-import kotlin.math.roundToInt
 
 /** Colours along 0 … 1: [colors] (RGB) at [stops], blended between; below the first stop, the first. */
 class Ramp(val stops: FloatArray, val colors: IntArray) {
@@ -17,9 +16,7 @@ class Ramp(val stops: FloatArray, val colors: IntArray) {
         if (t <= stops[0]) return 0xFF shl 24 or (colors[0] and 0xFFFFFF)
         val span = stops[k] - stops[k - 1]
         val f = if (span <= 0f) 1f else ((t - stops[k - 1]) / span).coerceIn(0f, 1f)
-        fun ch(c: Int, s: Int) = (c shr s) and 0xFF
-        fun mix(s: Int) = (ch(colors[k - 1], s) + (ch(colors[k], s) - ch(colors[k - 1], s)) * f).roundToInt()
-        return (0xFF shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+        return com.jlees.miweather.weather.mixArgb(colors[k - 1], colors[k], f)
     }
 }
 

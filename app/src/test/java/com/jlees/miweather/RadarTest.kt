@@ -230,6 +230,26 @@ class RadarTest {
         assertEquals(1, f.count { it > 0f })
     }
 
+    @Test fun smoothDropsLoneSpecksButNotStormsOrTheirNeighbours() {
+        // 1 km cells: a 40 × 40 km storm at the left, a 2 × 2 km speck 5 km off its edge, and one alone 60 km away
+        val cols = 200; val rows = 100
+        val f = FloatArray(cols * rows)
+        fun put(x0: Int, y0: Int, w: Int) { for (y in y0 until y0 + w) for (x in x0 until x0 + w) f[y * cols + x] = 40f }
+        put(10, 30, 40); put(55, 50, 2); put(150, 50, 2)
+        dropSpecks(f, cols, rows, 1.0)
+        assertEquals("the storm stays, edge and all", 40f, f[30 * cols + 10])
+        assertEquals("the speck near it stays", 40f, f[50 * cols + 55])
+        assertEquals("the lone speck goes", 0f, f[50 * cols + 150])
+        // a lone shower big enough to matter (8 × 8 km) stays
+        val g = FloatArray(cols * rows).also { for (y in 40 until 48) for (x in 100 until 108) it[y * cols + x] = 40f }
+        dropSpecks(g, cols, rows, 1.0)
+        assertEquals(64, g.count { it != 0f })
+        // a storm's strip at the edge (the rest of it past the edge, unseen) stays: 1.5 km of it along the side
+        val e = FloatArray(cols * rows).also { for (y in 0 until rows) for (x in 0 until 3) it[y * cols + x] = 40f }
+        dropSpecks(e, cols, rows, 0.5)
+        assertEquals("the edge's strip stays", 3 * rows, e.count { it != 0f })
+    }
+
     @Test fun smoothKeepsSmallShowersAndRoundsPixelsOff() {
         // a one-pixel light shower (just past the lightest colour) stays, at its own strength, not more
         val cols = 60; val rows = 60
@@ -365,12 +385,12 @@ class RadarTest {
         assertTrue("a few KB at most", small.size < 4096)
         assertArrayEquals(t, inflate(small))
         // a frame is known by what it's made of: other pictures are another frame, though its time is the same
-        val run1 = FrameSpec(5000, listOf(TileLayer(5, 256, "rv-rain", { z, x, y -> "rv-a/$z/$x/$y" }) { it.map { 0.toByte() }.toByteArray() }))
-        val run2 = FrameSpec(5000, listOf(TileLayer(5, 256, "rv-rain", { z, x, y -> "rv-b/$z/$x/$y" }) { it.map { 0.toByte() }.toByteArray() }))
+        val run1 = FrameSpec(5000, TileLayer(5, 256, "rv-rain", { z, x, y -> "rv-a/$z/$x/$y" }) { it.map { 0.toByte() }.toByteArray() })
+        val run2 = FrameSpec(5000, TileLayer(5, 256, "rv-rain", { z, x, y -> "rv-b/$z/$x/$y" }) { it.map { 0.toByte() }.toByteArray() })
         assertNotEquals(run1.key, run2.key)
-        assertEquals(run1.key, FrameSpec(5000, run1.layers).key)
+        assertEquals(run1.key, FrameSpec(5000, run1.layer).key)
         // and the hour carried on isn't reused (it follows the newest radar)
-        assertNotEquals(FrameSpec(6000, emptyList(), carried = 1f).key, FrameSpec(6000, emptyList()).key)
+        assertNotEquals(FrameSpec(6000, null, carried = 1f).key, FrameSpec(6000, null).key)
     }
 
     @Test fun keptFilesAreWrittenWholeOrNotAtAll() {
@@ -496,9 +516,8 @@ class RadarTest {
         val latest = 1_800_000_000L / 300 * 300; val run = latest - 105 * 60
         val plan = usFrames(latest, run, 6)!!
         val first = plan.frames.first()
-        assertEquals("NEXRAD alone, no model's guess at the kind", 1, first.layers.size); assertNull(first.combine)
-        assertTrue(first.layers[0].url(6, 10, 20).contains("USCOMP-N0Q"))
-        assertTrue(plan.frames.drop(plan.now + 1).flatMap { it.layers }.all { it.kind == "refp-all" })
+        assertTrue("NEXRAD alone, no model's guess at the kind", first.layer!!.url(6, 10, 20).contains("USCOMP-N0Q"))
+        assertTrue(plan.frames.drop(plan.now + 1).mapNotNull { it.layer }.all { it.kind == "refp-all" })
     }
 
     @Test fun nothingIsAskedOfNoaaOutsideTheLower48() {
@@ -515,7 +534,7 @@ class RadarTest {
         // every NOAA layer and picture carries the check
         val latest = 1_800_000_000L / 300 * 300
         val plan = usFrames(latest, latest - 105 * 60, level = 6)!!
-        assertTrue(plan.frames.flatMap { it.layers }.all { it.covers != null })
+        assertTrue(plan.frames.mapNotNull { it.layer }.all { it.covers != null })
         assertTrue(originalFrames(emptyList(), latest to latest - 105 * 60, snow = false).first.all { it.covers != null })
     }
 
@@ -578,11 +597,11 @@ class RadarTest {
         for (zi in listOf(3, 6, 8)) {
             val (orig, now) = originalFrames(emptyList(), latest to run, snow = false)
             val plan = com.jlees.miweather.radar.usFrames(latest, run, smoothLevel(zi.toFloat(), true))!!
-            fun smoothUrl(i: Int) = plan.frames[i].layers.firstOrNull()?.let { l -> l.url(l.z, 1, 2) }
+            fun smoothUrl(i: Int) = plan.frames[i].layer?.let { l -> l.url(l.z, 1, 2) }
             fun origUrl(i: Int) = orig[i].let { it.url(it.z(zi), 1, 2).substringBefore('#') } // (the same picture; Original's marked to drop what's under the floor when it arrives)
             assertEquals("the newest radar at zoom $zi", smoothUrl(plan.now), origUrl(now))
             // the first forecast picture ahead of the carried-on hour (HRRR's alone)
-            val k = plan.frames.indexOfFirst { it.carried == 0f && it.layers.isNotEmpty() }
+            val k = plan.frames.indexOfFirst { it.carried == 0f && it.layer != null }
             val t = plan.frames[k].time
             assertEquals("the forecast at zoom $zi", smoothUrl(k), origUrl(orig.indexOfFirst { it.time == t }))
         }

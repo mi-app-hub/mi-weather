@@ -698,11 +698,11 @@ class RulesTest {
 
     @Test fun aFramesKeyIsTheSameWhicheverCacheItsPicturesCameFrom() {
         val t = 1_700_000_000L
-        fun spec(now: Long) = com.jlees.miweather.radar.smooth.FrameSpec(t, listOf(com.jlees.miweather.radar.smooth.TileLayer(7, 256, "n0q", { z, x, y -> com.jlees.miweather.weather.Iem.n0q(t, z, x, y, now = now) }) { ByteArray(0) }))
+        fun spec(now: Long) = com.jlees.miweather.radar.smooth.FrameSpec(t, com.jlees.miweather.radar.smooth.TileLayer(7, 256, "n0q", { z, x, y -> com.jlees.miweather.weather.Iem.n0q(t, z, x, y, now = now) }) { ByteArray(0) })
         // a frame turning 30 minutes old moves from IEM's short cache to its long one: still the very same frame
         assertEquals(spec(t + 5 * 60).key, spec(t + 60 * 60).key)
         // read a level coarser (the quick look's), it's another frame: never kept as the full set's sharp one
-        fun at(z: Int) = com.jlees.miweather.radar.smooth.FrameSpec(t, listOf(com.jlees.miweather.radar.smooth.TileLayer(z, 256, "n0q", { _, _, _ -> "same" }) { ByteArray(0) }))
+        fun at(z: Int) = com.jlees.miweather.radar.smooth.FrameSpec(t, com.jlees.miweather.radar.smooth.TileLayer(z, 256, "n0q", { _, _, _ -> "same" }) { ByteArray(0) })
         assertNotEquals(at(6).key, at(7).key)
     }
 

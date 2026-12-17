@@ -49,7 +49,7 @@ fun aboutSection(vm: WeatherViewModel) = SettingsSection("about", str(R.string.a
         val checking = vm.updater.checking
         Item("restart_alt", str(R.string.check_for_updates), if (checking) str(R.string.checking_for_updates_now) else str(R.string.mi_weather_x, BuildConfig.VERSION_NAME),
             onClick = { vm.updater.checkNow() },
-            trailing = if (checking) { { androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) } } else null)
+            trailing = if (checking) { { com.jlees.miweather.ui.common.Spinner(Modifier.size(20.dp)) } } else null)
     },
     SettingsHeading(str(R.string.help_feedback)),
     SettingsRow(str(R.string.gesture_walkthrough), str(R.string.help_gestures_intro_tutorial_tour_guide)) {

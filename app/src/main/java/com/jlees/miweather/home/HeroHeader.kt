@@ -127,6 +127,12 @@ fun HeroHeader(vm: WeatherViewModel, p: Place, f: Forecast?, now: Long, count: I
                     val fresh = f?.let { updatedAgo(it.fetchedAt, now) }
                     if (region != null) Txt(region, 13f, tone, ui.regular, Modifier.weight(1f, fill = false), lineHeight = 18f, maxLines = 1)
                     if (fresh != null) Txt(if (region != null) " · $fresh" else fresh, 13f, tone, ui.regular, lineHeight = 18f, maxLines = 1)
+                    // fetching (or finding My Location first): a small spinner beside how fresh it is, as the radar's Pill has
+                    // while it loads; what's shown stays until the new forecast replaces it (not while pull to refresh's own
+                    // spinner is showing: two at once)
+                    val pulling = vm.settings.pullToRefresh && vm.refreshing && vm.place?.id == p.id
+                    if (fresh != null && !pulling && (p.id in vm.loading || (p.here && vm.locating)))
+                        Spinner(Modifier.padding(start = 8.dp).size(13.dp).align(Alignment.CenterVertically), color = tone)
                 }
                 if (from != null) Txt(from, 13f, tone, ui.regular, lineHeight = 18f, maxLines = 1)
             }

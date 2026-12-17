@@ -877,7 +877,7 @@ fun RadarPage(vm: WeatherViewModel) {
                             // Smooth making its rain ready: which stage, and how far through; anything else loading: a spinner
                             val stage = loadStage
                             if (smooth && building && stage != null) LoadBar(stage, loadPart, Modifier.padding(start = 8.dp, end = 4.dp))
-                            else if (tiles.pending > 0 || (layer.forecast && gridLoading) || building) androidx.compose.material3.CircularProgressIndicator(Modifier.padding(start = 8.dp, end = 4.dp).size(14.dp), strokeWidth = 2.dp)
+                            else if (tiles.pending > 0 || (layer.forecast && gridLoading) || building) com.jlees.miweather.ui.common.Spinner(Modifier.padding(start = 8.dp, end = 4.dp).size(14.dp))
                         }
                         // a message's next step under it, where the slider would be (beside it, at large text it was cut off)
                         action?.let { (label, act) ->

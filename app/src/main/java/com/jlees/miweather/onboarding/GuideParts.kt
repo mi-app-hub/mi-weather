@@ -118,7 +118,7 @@ internal fun GuideHome(
             Modifier.align(Alignment.TopCenter).padding(top = topPad + 8.dp).graphicsLayer { translationY = (if (refreshing) 56f else pull.coerceAtMost(96f)).dp.toPx() }
                 .size(40.dp).shadow(4.dp, CircleShape).background(ui.cs.surfaceContainerHigh, CircleShape).padding(8.dp),
         ) {
-            if (refreshing) CircularProgressIndicator(Modifier.fillMaxSize(), strokeWidth = 3.dp)
+            if (refreshing) com.jlees.miweather.ui.common.Spinner(Modifier.fillMaxSize(), strokeWidth = 3.dp)
             else CircularProgressIndicator({ (pull / 80f).coerceIn(0f, 1f) }, Modifier.fillMaxSize(), strokeWidth = 3.dp)
         }
     }

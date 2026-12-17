@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -290,7 +289,7 @@ private fun Places(vm: WeatherViewModel) {
                 Box(Modifier.segment(0, 1)) {
                     Item("my_location", if (here == null) str(R.string.use_my_location) else str(R.string.update_now),
                         if (here == null) str(R.string.the_weather_where_you_are_wherever) else vm.hereUpdated(),
-                        onClick = askLocation, trailing = { if (vm.locating) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) })
+                        onClick = askLocation, trailing = { if (vm.locating) com.jlees.miweather.ui.common.Spinner(Modifier.size(20.dp)) })
                 }
             }
         }
@@ -359,7 +358,7 @@ private fun AddPlace(vm: WeatherViewModel) {
             Box(Modifier.listInset().padding(top = 4.dp, bottom = 8.dp)) {
                 Box(Modifier.segment(0, 1)) {
                     Item("my_location", str(R.string.use_my_location), str(R.string.the_weather_where_you_are_wherever), onClick = askLocation,
-                        trailing = { if (vm.locating) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) })
+                        trailing = { if (vm.locating) com.jlees.miweather.ui.common.Spinner(Modifier.size(20.dp)) })
                 }
             }
         }

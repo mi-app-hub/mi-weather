@@ -203,7 +203,7 @@ private fun Welcome(vm: WeatherViewModel, statusDp: Float) {
             Modifier.size(200.dp), tint = ui.cs.onSurface.copy(alpha = 0.9f))
         Txt(str(R.string.no_places_yet), 22f, ui.cs.onSurface, ui.extrabold)
         androidx.compose.material3.Button(onClick = askLocation, Modifier.padding(top = 24.dp).height(52.dp).fillMaxWidth().widthIn(max = 360.dp)) {
-            if (vm.locating) androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), color = ui.cs.onPrimary, strokeWidth = 2.dp)
+            if (vm.locating) com.jlees.miweather.ui.common.Spinner(Modifier.size(20.dp), color = ui.cs.onPrimary)
             else Sym("my_location", 20f, ui.cs.onPrimary)
             Txt(str(R.string.use_my_location), 16f, ui.cs.onPrimary, ui.bold, Modifier.padding(start = 8.dp))
         }

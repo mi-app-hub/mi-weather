@@ -206,6 +206,43 @@ private inline fun downNear(near: BooleanArray, cols: Int, rows: Int, each: (Int
     }
 }
 
+/** How far around a speck [dropSpecks] looks for other rain (km), and how much it needs to find there (km², itself included). */
+internal const val SPECK_REACH_KM = 10.0
+internal const val SPECK_AREA_KM2 = 40.0
+
+/**
+ * [f] (the source's readings, [cols] × [rows] pixels [cellKm] across) without the specks NOAA's radar scatters on a dry
+ * day (clutter, the odd cloud): rain with less than [SPECK_AREA_KM2] of rain within [SPECK_REACH_KM] of it (a square
+ * that far each way) is taken out. A storm, its edge and the showers near it have the storm around them, and stay (the
+ * user's ask, 2026-12-15). Judged on the readings as the source has them (SmoothTiles.of), never on what rounding off
+ * made of them: it spreads a one-pixel speck into a patch big enough to pass (2026-12-17). Near the edge (where nothing
+ * more was read) only the part of the square inside is looked in, and needs its share of that.
+ */
+fun dropSpecks(f: FloatArray, cols: Int, rows: Int, cellKm: Double) {
+    if (f.all { it == 0f }) return
+    val r = (SPECK_REACH_KM / cellKm).roundToInt().coerceAtLeast(1)
+    // (the rain needed in a whole square, as a share of its cells)
+    val share = SPECK_AREA_KM2 / (cellKm * cellKm) / ((2 * r + 1) * (2 * r + 1))
+    val src = f.copyOf()
+    fun wet(k: Int) = if (src[k] != 0f) 1 else 0
+    // the rain in each column within r rows of the row being looked at, then summed along the row within r columns
+    val down = IntArray(cols)
+    for (y in 0 until minOf(rows, r)) for (x in 0 until cols) down[x] += wet(y * cols + x)
+    for (y in 0 until rows) {
+        if (y + r < rows) for (x in 0 until cols) down[x] += wet((y + r) * cols + x)
+        if (y - r - 1 >= 0) for (x in 0 until cols) down[x] -= wet((y - r - 1) * cols + x)
+        val tall = minOf(rows - 1, y + r) - maxOf(0, y - r) + 1
+        var sum = 0
+        for (x in 0 until minOf(cols, r)) sum += down[x]
+        for (x in 0 until cols) {
+            if (x + r < cols) sum += down[x + r]
+            if (x - r - 1 >= 0) sum -= down[x - r - 1]
+            val k = y * cols + x
+            if (src[k] != 0f && sum < share * tall * (minOf(cols - 1, x + r) - maxOf(0, x - r) + 1)) f[k] = 0f
+        }
+    }
+}
+
 /** How far each of a tile's two smoothing passes reaches (SmoothTiles.kt; cells): about half a picture's pixel ([px] cells), at least one. */
 internal fun spread(px: Float) = (px * 0.55f).roundToInt().coerceAtLeast(1)
 

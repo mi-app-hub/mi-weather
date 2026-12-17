@@ -354,8 +354,8 @@ fun hrrrZoom(level: Int) = (level - 1).coerceIn(0, 7)
 /** The frames for a place RainViewer serves: its radar, then the next hour carried on. */
 private fun rainViewerFrames(frames: List<RainFrame>, snow: Boolean, level: Int): Plan {
     val (z, size) = rainViewerTiles(level)
-    val radar = frames.map { f -> FrameSpec(f.time, listOf(TileLayer(z, size, if (snow) "rv-snow" else "rv-rain", { zz, x, y -> f.url(zz, x, y, size) }) { strengths(it, snow) })) }
-    return Plan(radar + aheadOf(frames.last().time).map { FrameSpec(it, emptyList(), carried = 1f) }, radar.size - 1, z to size)
+    val radar = frames.map { f -> FrameSpec(f.time, TileLayer(z, size, if (snow) "rv-snow" else "rv-rain", { zz, x, y -> f.url(zz, x, y, size) }) { strengths(it, snow) }) }
+    return Plan(radar + aheadOf(frames.last().time).map { FrameSpec(it, null, carried = 1f) }, radar.size - 1, z to size)
 }
 
 /**
@@ -370,14 +370,14 @@ internal fun usFrames(latest: Long, run: Long?, level: Int): Plan? {
     val nz = nexradZoom(level)
     val hz = hrrrZoom(level)
     val radar: List<FrameSpec> = pastTimes.map { t ->
-        FrameSpec(t, listOf(TileLayer(nz, 256, "n0q", { zz, x, y -> Iem.n0q(t, zz, x, y) }, covers = ::inUsTile) { n0qStrengths(it) }))
+        FrameSpec(t, TileLayer(nz, 256, "n0q", { zz, x, y -> Iem.n0q(t, zz, x, y) }, covers = ::inUsTile) { n0qStrengths(it) })
     }
     val last = radar.lastOrNull()?.time ?: return null
     val ahead = aheadTimes.filter { (t, _) -> t > last }.map { (t, minute) ->
         val mins = (t - last) / 60f
-        val layers = if (run != null && minute != null) listOf(TileLayer(hz, 256, "refp-all", { zz, x, y -> Iem.refp(run, minute, zz, x, y) }, covers = ::inUsTile, nativeKm = 3.0) { refpStrengths(it, snow = null) }) else emptyList()
+        val hrrr = if (run != null && minute != null) TileLayer(hz, 256, "refp-all", { zz, x, y -> Iem.refp(run, minute, zz, x, y) }, covers = ::inUsTile, nativeKm = 3.0) { refpStrengths(it, snow = null) } else null
         // the first hour: the radar carried on, giving way to HRRR as the hour goes; after it, HRRR alone
-        FrameSpec(t, layers, carried = if (layers.isEmpty()) 1f else (1 - mins / 60f).coerceIn(0f, 1f))
+        FrameSpec(t, hrrr, carried = if (hrrr == null) 1f else (1 - mins / 60f).coerceIn(0f, 1f))
     }
     return Plan(radar + ahead, radar.size - 1, nz to 256)
 }

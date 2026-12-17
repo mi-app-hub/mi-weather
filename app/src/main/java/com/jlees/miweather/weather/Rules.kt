@@ -655,13 +655,13 @@ fun tempArgb(c: Double): Long {
     if (i == 0) return stops.first().second
     if (i < 0) return stops.last().second
     val (a, ca) = stops[i - 1]; val (b, cb) = stops[i]
-    return mixArgb(ca, cb, (c - a) / (b - a))
+    return mixArgb(ca.toInt(), cb.toInt(), ((c - a) / (b - a)).toFloat()).toLong() and 0xFFFFFFFFL
 }
 
-private fun mixArgb(a: Long, b: Long, t: Double): Long {
-    fun ch(v: Long, s: Int) = (v shr s) and 0xFF
-    fun mix(s: Int) = (ch(a, s) + (ch(b, s) - ch(a, s)) * t.coerceIn(0.0, 1.0)).toLong().coerceIn(0, 255)
-    return (0xFFL shl 24) or (mix(16) shl 16) or (mix(8) shl 8) or mix(0)
+/** [a] and [b] (ARGB, their alpha left out) blended [t] of the way (0 … 1), opaque: the cards' and the radar's ramps. */
+fun mixArgb(a: Int, b: Int, t: Float): Int {
+    fun ch(s: Int) = ((a shr s) and 0xFF).let { from -> (from + (((b shr s) and 0xFF) - from) * t.coerceIn(0f, 1f)).roundToInt() }
+    return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
 }
 
 /**

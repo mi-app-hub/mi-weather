@@ -15,8 +15,9 @@ private val clearTiles = java.util.concurrent.ConcurrentHashMap<Int, ByteArray>(
 /** Whether [b] is one of the shared clear tiles ([clearTile]). */
 internal fun isClearTile(b: ByteArray) = clearTiles[kotlin.math.sqrt(b.size.toDouble()).toInt()] === b
 
-/** A thread's arrays to work a tile out in ([n] cells each: the tile and its margin). */
-private class Scratch(val n: Int) {
+/** A thread's arrays to work a tile out in ([n] cells each: the tile and its margin; [wide], [m]: with the specks' reach too). */
+private class Scratch(val n: Int, val m: Int) {
+    val wide = FloatArray(m)
     val f = FloatArray(n); val one = FloatArray(n); val two = FloatArray(n); val peak = FloatArray(n)
     val soft = FloatArray(n); val gain = FloatArray(n); val tmp = FloatArray(n)
 }
@@ -42,9 +43,12 @@ internal object SmoothTiles {
      * Tile ([i], [j]) of [grid] ([tw] × [th] tiles of [size] pixels, 0 … 255, null where missing) rounded off: [r] how far
      * each pass reaches (pixels), [inner] how fully a storm's core is smoothed, as Smooth's roundOff takes them. Kept by
      * [key]; made again only when more of its neighbours are here than it was made with (a tile at the edge of what's
-     * read, later inside it). Null when the tile itself is missing.
+     * read, later inside it). Null when the tile itself is missing. [pxKm] (a pixel's size, km) above 0: the lone specks
+     * taken out of the readings first, as the source has them (`dropSpecks`), before rounding off spreads each into a patch
+     * that looked like a shower (the user's report, 2026-12-17); read that much further into the neighbours, so a
+     * pixel's fate is the same whichever tile works it out (no seams).
      */
-    fun of(key: String, grid: List<ByteArray?>, tw: Int, th: Int, i: Int, j: Int, size: Int, r: Int, inner: Float): ByteArray? {
+    fun of(key: String, grid: List<ByteArray?>, tw: Int, th: Int, i: Int, j: Int, size: Int, r: Int, inner: Float, pxKm: Double = 0.0): ByteArray? {
         val own = grid[j * tw + i] ?: return null
         fun at(di: Int, dj: Int): ByteArray? { val x = i + di; val y = j + dj; return if (x < 0 || y < 0 || x >= tw || y >= th) null else grid[y * tw + x] }
         var have = 0
@@ -57,29 +61,41 @@ internal object SmoothTiles {
         val pad = 6 * r
         val parts = if (size > 256) 2 else 1
         val part = size / parts; val w = part + 2 * pad
+        // (the specks' reach past the margin: everything rounding off reads is judged with its whole square in view)
+        val reach = if (pxKm > 0) kotlin.math.ceil(SPECK_REACH_KM / pxKm).toInt() else 0
+        val big = pad + reach; val ww = part + 2 * big
         // (the largest kept, only its first w² cells used: NEXRAD's and HRRR's reaches in one build made them anew at each switch)
-        val s = scratch.get()?.takeIf { it.n >= w * w } ?: Scratch(w * w).also { scratch.set(it) }
-        val f = s.f
+        val had = scratch.get()
+        val s = had?.takeIf { it.n >= w * w && it.m >= ww * ww } ?: Scratch(maxOf(w * w, had?.n ?: 0), maxOf(ww * ww, had?.m ?: 0)).also { scratch.set(it) }
+        val f = s.f; val wide = s.wide
         val clear = clearTile(size)
         var out: ByteArray? = null
         val piece = if (parts == 1) null else ByteArray(part * part)
         for (qy in 0 until parts) for (qx in 0 until parts) {
-            f.fill(0f, 0, w * w)
+            wide.fill(0f, 0, ww * ww)
             var any = false
             // (the window's top left in the 3 × 3 tiles' pixels, the tile itself starting at [size], [size])
-            val ox = size + qx * part - pad; val oy = size + qy * part - pad
+            val ox = size + qx * part - big; val oy = size + qy * part - big
             for (dj in -1..1) for (di in -1..1) {
                 val t = at(di, dj) ?: continue
                 if (t === clear) continue
                 // (the part of [t] inside the window: its pixels x0 ≤ x < x1, y0 ≤ y < y1)
                 val tx = (di + 1) * size; val ty = (dj + 1) * size
-                val x0 = maxOf(0, ox - tx); val x1 = minOf(size, ox + w - tx)
-                val y0 = maxOf(0, oy - ty); val y1 = minOf(size, oy + w - ty)
+                val x0 = maxOf(0, ox - tx); val x1 = minOf(size, ox + ww - tx)
+                val y0 = maxOf(0, oy - ty); val y1 = minOf(size, oy + ww - ty)
                 if (x0 >= x1 || y0 >= y1) continue
                 for (y in y0 until y1) {
-                    var from = y * size + x0; var to = (ty + y - oy) * w + tx + x0 - ox
-                    for (x in x0 until x1) { val v = t[from++].toInt() and 0xFF; if (v != 0) { f[to] = v.toFloat(); any = true }; to++ }
+                    var from = y * size + x0; var to = (ty + y - oy) * ww + tx + x0 - ox
+                    for (x in x0 until x1) { val v = t[from++].toInt() and 0xFF; if (v != 0) { wide[to] = v.toFloat(); any = true }; to++ }
                 }
+            }
+            if (!any) continue
+            if (reach > 0) dropSpecks(wide, ww, ww, pxKm)
+            // (the window rounding off reads: [reach] in from the wide one's edges)
+            any = false
+            for (y in 0 until w) {
+                System.arraycopy(wide, (y + reach) * ww + reach, f, y * w, w)
+                if (!any) for (x in y * w until y * w + w) if (f[x] != 0f) { any = true; break }
             }
             if (!any) continue
             val o = out ?: ByteArray(size * size).also { out = it }

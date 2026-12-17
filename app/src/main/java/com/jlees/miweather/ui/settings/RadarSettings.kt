@@ -167,9 +167,7 @@ private fun radarPreview(ramp: com.jlees.miweather.radar.Ramp, land: Int): andro
     val w = com.jlees.miweather.radar.PREVIEW_W; val h = com.jlees.miweather.radar.PREVIEW_H
     val px = IntArray(w * h) { k ->
         val c = com.jlees.miweather.radar.smooth.blobArgb(com.jlees.miweather.radar.PREVIEW_FIELD[k], ramp)
-        val a = (c ushr 24) / 255f
-        fun ch(s: Int) = (((land shr s) and 0xFF) * (1 - a) + ((c shr s) and 0xFF) * a).toInt()
-        (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+        com.jlees.miweather.weather.mixArgb(land, c, (c ushr 24) / 255f)
     }
     return android.graphics.Bitmap.createBitmap(px, w, h, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
 }

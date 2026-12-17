@@ -4,6 +4,7 @@
 // throwing on failure so the last good answer stays.
 package com.jlees.miweather.weather
 
+import java.util.concurrent.CompletableFuture
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -214,8 +215,10 @@ fun fetchForecast(
 ): ForecastFetch? {
     if (Part.FORECAST !in duePlace(p, d, force, now, blend)) return null
     val had = d.others[p.id] ?: OtherForecasts()
+    // (with Blend, the others asked alongside Open-Meteo, not after it: the wait is the slowest of them, not all added up)
+    val othersAlong = if (blend) CompletableFuture.supplyAsync { fetchOthers(p, had, now) } else null
     val om = if (limited) Result.failure(java.io.IOException("Open-Meteo's limit")) else runCatching { openMeteo(p) }
-    val others = if (blend || om.isFailure) fetchOthers(p, had, now) else had
+    val others = othersAlong?.join() ?: if (om.isFailure) fetchOthers(p, had, now) else had
     om.getOrNull()?.let { f -> return ForecastFetch(if (blend) blendForecast(f, others.usable(now)).copy(blended = true) else f, others) }
     // Open-Meteo unavailable: the others alone, in the place's time zone as last known (none known: the place's own
     // longitude's hour, never the phone's, which can be half a world away)
@@ -257,12 +260,15 @@ internal fun freshOthers(
     met: (Place) -> List<PointHour> = { MetNo.forecast(it.lat, it.lon) },
     nws: (Place, String?) -> Triple<String, String?, List<PointHour>> = { q, known -> Nws.hourly(q.lat, q.lon, known) },
 ): OtherForecasts {
+    // (both at once: the NWS is often the slow one)
+    val metNow = if (now - had.metAt >= MET_FRESH_MS) CompletableFuture.supplyAsync { runCatching { met(p) } } else null
+    val nwsNow = if (p.usAlerts && now - had.nwsAt >= NWS_FRESH_MS) CompletableFuture.supplyAsync { runCatching { nws(p, had.nwsHourly) } } else null
     var o = had
-    if (now - o.metAt >= MET_FRESH_MS) runCatching { met(p) }.onSuccess { o = o.copy(metAt = now, met = it) }
-    if (p.usAlerts && now - o.nwsAt >= NWS_FRESH_MS) runCatching { nws(p, o.nwsHourly) }
-        .onSuccess { (url, zone, hours) -> o = o.copy(nwsAt = now, nws = hours, nwsHourly = url, nwsZone = zone ?: o.nwsZone) }
+    metNow?.join()?.onSuccess { o = o.copy(metAt = now, met = it) }
+    nwsNow?.join()
+        ?.onSuccess { (url, zone, hours) -> o = o.copy(nwsAt = now, nws = hours, nwsHourly = url, nwsZone = zone ?: o.nwsZone) }
         // (failed: its address looked up again next time, in case the NWS moved the point)
-        .onFailure { o = o.copy(nwsHourly = null) }
+        ?.onFailure { o = o.copy(nwsHourly = null) }
     return o
 }
 
@@ -275,11 +281,10 @@ fun fetchExtras(
     air: (Place) -> Air = { OpenMeteo.air(it.lat, it.lon) }, alerts: (Place) -> Alerts = { Nws.alerts(it.lat, it.lon) },
 ): Fetched {
     val due = duePlace(p, d, force, now)
-    return Fetched(
-        // ([airToo] false: Open-Meteo's forecast just failed, so its air quality isn't asked either; the NWS's alerts still are)
-        air = if (airToo && Part.AIR in due) runCatching { air(p) }.getOrNull() else null,
-        alerts = if (Part.ALERTS in due) runCatching { alerts(p) }.getOrNull() else null,
-    )
+    // (both at once; [airToo] false: Open-Meteo's forecast just failed, so its air quality isn't asked either; the NWS's alerts still are)
+    val a = if (airToo && Part.AIR in due) CompletableFuture.supplyAsync { runCatching { air(p) }.getOrNull() } else null
+    val b = if (Part.ALERTS in due) CompletableFuture.supplyAsync { runCatching { alerts(p) }.getOrNull() } else null
+    return Fetched(air = a?.join(), alerts = b?.join())
 }
 
 fun ForecastStore.put(id: String, r: Fetched) {

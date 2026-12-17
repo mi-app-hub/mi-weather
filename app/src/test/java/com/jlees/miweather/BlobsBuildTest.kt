@@ -3,6 +3,8 @@ package com.jlees.miweather
 import android.graphics.Bitmap
 import com.jlees.miweather.radar.Area
 import com.jlees.miweather.radar.smooth.SmoothTiles
+import com.jlees.miweather.radar.smooth.clearTile
+import com.jlees.miweather.radar.smooth.isClearTile
 import com.jlees.miweather.radar.smooth.region
 import com.jlees.miweather.radar.smooth.twice
 import com.jlees.miweather.radar.smooth.Blobs
@@ -112,10 +114,23 @@ class BlobsBuildTest {
         return Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).also { it.setPixels(px, 0, 256, 0, 0, 256, 256) }
     }
     private fun worldFrames(name: String, n: Int, z: Int = 3, km: Double = 0.0) = (0 until n).map { i ->
-        FrameSpec(1000L + i * 600, listOf(TileLayer(z, 256, "test-$name-$i", { zz, x, y -> "test://world/$zz/$x/$y" }, nativeKm = km) { px -> ByteArray(px.size) { px[it].toByte() } }))
+        FrameSpec(1000L + i * 600, TileLayer(z, 256, "test-$name-$i", { zz, x, y -> "test://world/$zz/$x/$y" }, nativeKm = km) { px -> ByteArray(px.size) { px[it].toByte() } })
     }
     private fun at(x: Int, y: Int, w: Int, h: Int, per: Double = 2048.0, zoom: Float = 3f) = Area(x / per, y / per, (x + w) / per, (y + h) / per, zoom)
     private fun ByteArray.at(k: Int) = this[k].toInt() and 0xFF
+
+    @Test fun aLoneSpeckIsTakenOutBeforeRoundingOffSpreadsIt() {
+        // 2 km pixels (a state's view): a one-pixel speck alone is gone, though rounding off spreads it over 25 cells;
+        // a storm stays, and so does a speck just across the tile's edge from it (judged with the neighbour in view)
+        fun tile(vararg px: Pair<Int, Int>) = ByteArray(64 * 64).also { for ((x, y) in px) it[y * 64 + x] = 90.toByte() }
+        val lone = List(9) { k -> if (k == 4) tile(30 to 30) else clearTile(64) }
+        assertTrue("the lone speck's gone", isClearTile(SmoothTiles.of("speck-lone", lone, 3, 3, 1, 1, 64, 1, 0f, pxKm = 2.0)!!))
+        val storm = (52 until 64).flatMap { x -> (20 until 40).map { y -> x to y } }.toTypedArray()
+        val beside = List(9) { k -> when (k) { 3 -> tile(*storm); 4 -> tile(3 to 30); else -> clearTile(64) } }
+        val t = SmoothTiles.of("speck-beside", beside, 3, 3, 1, 1, 64, 1, 0f, pxKm = 2.0)!!
+        assertTrue("the speck beside the storm next door stays", t.at(30 * 64 + 3) > 0)
+        assertTrue("the storm stays", SmoothTiles.of("speck-storm", beside, 3, 3, 0, 1, 64, 1, 0f, pxKm = 2.0)!!.at(30 * 64 + 58) > 0)
+    }
 
     @Test fun aTileIsRoundedOffAsAWholeFieldIs() {
         // nine tiles of 64 as one field, rounded off whole (the reference, RoundOffReference.kt); the middle tile rounded off on
@@ -170,7 +185,7 @@ class BlobsBuildTest {
     @Test fun framesShowAsTheyAreReadAndTheFrameLookedAtFirst() = runBlocking {
         val area = Area(0.0, 0.0, 1.0, 1.0, 0f)
         fun shower(x0: Int) = ByteArray(256 * 256) { k -> if (k % 256 in x0 until x0 + 30 && k / 256 in 100 until 130) 200.toByte() else 0 }
-        fun frames(run: String) = (0..8).map { i -> FrameSpec(1000L + i * 600, listOf(TileLayer(0, 256, "test-$run-$i", { _, _, _ -> "test://focus$i" }) { shower(20 + i * 10) })) }
+        fun frames(run: String) = (0..8).map { i -> FrameSpec(1000L + i * 600, TileLayer(0, 256, "test-$run-$i", { _, _, _ -> "test://focus$i" }) { shower(20 + i * 10) }) }
         val asked = java.util.Collections.synchronizedList(mutableListOf<Int>())
         val parts = mutableListOf<RainBlobs>()
         val tile: suspend (String) -> Bitmap? = { asked += it.removePrefix("test://focus").toInt(); Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888) }
@@ -203,8 +218,8 @@ class BlobsBuildTest {
     @Test fun theHourAheadIsCarriedOnAndAQuickLookStandsIn() = runBlocking {
         val area = Area(0.0, 0.0, 1.0, 1.0, 0f)
         fun shower(x0: Int) = ByteArray(256 * 256) { k -> if (k % 256 in x0 until x0 + 30 && k / 256 in 100 until 130) 200.toByte() else 0 }
-        val radar = (0..3).map { i -> FrameSpec(1000L + i * 600, listOf(TileLayer(0, 256, "lean-ahead-$i", { _, _, _ -> "test://ahead$i" }) { shower(40 + i * 12) })) }
-        val frames = radar + (1..2).map { FrameSpec(1000L + (3 + it) * 600, emptyList(), carried = 1f) }
+        val radar = (0..3).map { i -> FrameSpec(1000L + i * 600, TileLayer(0, 256, "lean-ahead-$i", { _, _, _ -> "test://ahead$i" }) { shower(40 + i * 12) }) }
+        val frames = radar + (1..2).map { FrameSpec(1000L + (3 + it) * 600, null, carried = 1f) }
         val blank: suspend (String) -> Bitmap? = { Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888) }
         val set = Blobs.build(area, frames, now = 3, detail = 0 to 256, snow = false, fine = true, reuse = null, onPart = {}, tile = blank)
         fun centre(f: ByteArray): Float { var s = 0L; var w = 0L; for (k in f.indices) { val v = f.at(k); s += v.toLong() * (k % set.cols); w += v }; return s.toFloat() / w }
@@ -213,7 +228,7 @@ class BlobsBuildTest {
         // a quicker look standing in for frames not asked for at this detail yet, with its motion (3 cells a frame, to tell it by)
         val threes = RainBlobs(false, false, set.area, set.cols, set.rows, set.fields, set.blocksX, set.blocksY, set.moveX.map { FloatArray(it.size) { 3f } },
             set.moveY.map { FloatArray(it.size) { 3f } }, set.times, set.now, set.whole, set.sharp, set.keys)
-        val near = Blobs.build(area, frames.map { f -> FrameSpec(f.time, f.layers.map { l -> TileLayer(l.z, l.size, l.kind + "-near", l.url, read = l.read) }, f.carried) }, now = 3, detail = 0 to 256,
+        val near = Blobs.build(area, frames.map { f -> FrameSpec(f.time, f.layer?.let { l -> TileLayer(l.z, l.size, l.kind + "-near", l.url, read = l.read) }, f.carried) }, now = 3, detail = 0 to 256,
             snow = false, fine = false, reuse = null, onPart = {}, tile = blank, base = threes, sharpOnly = { it >= 2 })
         assertEquals(listOf(false, false, true, true, true, true), near.sharp)
         assertEquals(3f, near.moveX[0][near.moveX[0].size / 2], 1e-3f)
@@ -222,7 +237,7 @@ class BlobsBuildTest {
     @Test fun aMoveOverTheSameTilesReadsNoneOfThemAgain() = runBlocking {
         // (each tile's reading is asked of [covers] first: counted there)
         var read = 0
-        val frames = (0..1).map { i -> FrameSpec(1000L + i * 600, listOf(TileLayer(3, 256, "lean-lazy-$i", { z, x, y -> "test://world/$z/$x/$y" }, covers = { _, _, _ -> read++; true }) { px -> ByteArray(px.size) { px[it].toByte() } })) }
+        val frames = (0..1).map { i -> FrameSpec(1000L + i * 600, TileLayer(3, 256, "lean-lazy-$i", { z, x, y -> "test://world/$z/$x/$y" }, covers = { _, _, _ -> read++; true }) { px -> ByteArray(px.size) { px[it].toByte() } }) }
         suspend fun build(a: Area) = Blobs.build(a, frames, now = 1, detail = 3 to 256, snow = false, fine = true, reuse = null, onPart = {}, tile = ::worldTile)
         val first = build(at(600, 480, 360, 480))
         assertTrue(read > 0)
@@ -240,7 +255,7 @@ class BlobsBuildTest {
 
     @Test fun tilesOutsideTheSourceAreClearAndNeverAsked() = runBlocking {
         val area = Area(0.0, 0.0, 1.0, 1.0, 0f)
-        val frames = (0..2).map { i -> FrameSpec(1000L + i * 300, listOf(TileLayer(0, 256, "lean-outside-$i", { _, _, _ -> "test://outside$i" }, covers = { _, _, _ -> false }) { ByteArray(256 * 256) })) }
+        val frames = (0..2).map { i -> FrameSpec(1000L + i * 300, TileLayer(0, 256, "lean-outside-$i", { _, _, _ -> "test://outside$i" }, covers = { _, _, _ -> false }) { ByteArray(256 * 256) }) }
         var asked = 0
         val set = Blobs.build(area, frames, now = 2, detail = 0 to 256, snow = false, fine = true, reuse = null, onPart = {}, tile = { asked++; Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888) })
         assertEquals("nothing fetched", 0, asked)

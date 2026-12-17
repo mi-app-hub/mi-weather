@@ -337,6 +337,8 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The places being fetched now: one fetch a place at a time, never two of the same at once. */
     private val fetching = HashSet<String>()
+    /** The places whose fetch is asking the sources now (the header's spinner beside "Updated …"). */
+    var loading by mutableStateOf(emptySet<String>()); private set
 
     /** Places asked for again while they were being fetched (My Location moving meanwhile): fetched once more after. */
     private val again = HashSet<String>()
@@ -348,8 +350,12 @@ class WeatherViewModel(app: Application) : AndroidViewModel(app) {
      */
     private suspend fun fetch(p: Place, force: Boolean, pulled: Boolean = false): Boolean {
         if (!fetching.add(p.id)) { again += p.id; return false }
+        // (only when something's due: a fetch with nothing to ask for is over in a moment, and the spinner flashed)
+        val now = System.currentTimeMillis()
+        val asks = (force || (failed[p.id]?.second ?: 0L) <= now) && duePlace(p, store, force, now, settings.forecastModel == ForecastModel.BLEND).isNotEmpty()
+        if (asks) loading = loading + p.id
         try { return fetchNow(p, force, pulled) } finally {
-            fetching.remove(p.id)
+            fetching.remove(p.id); loading = loading - p.id
             if (again.remove(p.id)) places[p.id]?.let { viewModelScope.launch { fetch(it, force = false) } }
         }
     }
